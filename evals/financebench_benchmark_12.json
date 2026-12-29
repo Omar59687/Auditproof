@@ -1,0 +1,190 @@
+[
+  {
+    "question_id": "financebench_id_01009",
+    "question": "What are the geographies that Pepsico primarily operates in as of FY2022?",
+    "company": "PepsiCo",
+    "fiscal_year": 2022,
+    "doc_id": "pepsico_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "As of FY2022, Pepsico primarily operates in the following geographies: North America, Latin America, Europe, Africa, Middle East, South Asia, Asia Pacific, Australia, New Zealand and China.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      4,
+      5
+    ],
+    "notes": "source_doc=PEPSICO_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00735",
+    "question": "Has Pepsico reported any materially important ongoing legal battles from FY2022 and FY2021?",
+    "company": "PepsiCo",
+    "fiscal_year": 2022,
+    "doc_id": "pepsico_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "No, Pepsico is not involved in material legal battles.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      26
+    ],
+    "notes": "source_doc=PEPSICO_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_01328",
+    "question": "What is the quantity of restructuring costs directly outlined in Pepsico's income statements for FY2022? If restructuring costs are not explicitly outlined then state 0.",
+    "company": "PepsiCo",
+    "fiscal_year": 2022,
+    "doc_id": "pepsico_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Pepsico's restructuring costs in FY2022 amounted to $411 million .",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      78
+    ],
+    "notes": "source_doc=PEPSICO_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_03620",
+    "question": "What is the FY2022 unadjusted EBITDA less capex for PepsiCo? Define unadjusted EBITDA as unadjusted operating income + depreciation and amortization [from cash flow statement]. Answer in USD millions. Respond to the question by assuming the perspective of an investment analyst who can only use the details shown within the statement of cash flows and the income statement.",
+    "company": "PepsiCo",
+    "fiscal_year": 2022,
+    "doc_id": "pepsico_2022_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "$9068.00",
+    "gold_numeric": 9068.0,
+    "gold_unit": "millions",
+    "gold_pages": [
+      62,
+      64
+    ],
+    "notes": "source_doc=PEPSICO_2022_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_04481",
+    "question": "What is the FY2022 unadjusted EBITDA % margin for PepsiCo? Calculate unadjusted EBITDA using unadjusted operating income and D&A (from cash flow statement). Give a response to the question by relying on the details shown in the statement of cash flows and the P&L statement.",
+    "company": "PepsiCo",
+    "fiscal_year": 2022,
+    "doc_id": "pepsico_2022_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "16.5%",
+    "gold_numeric": 16.5,
+    "gold_unit": "%",
+    "gold_pages": [
+      62,
+      64
+    ],
+    "notes": "source_doc=PEPSICO_2022_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_03029",
+    "question": "What is the FY2018 capital expenditure amount (in USD millions) for 3M? Give a response to the question by relying on the details shown in the cash flow statement.",
+    "company": "3M",
+    "fiscal_year": 2018,
+    "doc_id": "3m_2018_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "$1577.00",
+    "gold_numeric": 1577.0,
+    "gold_unit": "millions",
+    "gold_pages": [
+      60
+    ],
+    "notes": "source_doc=3M_2018_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_04672",
+    "question": "Assume that you are a public equities analyst. Answer the following question by primarily using information that is shown in the balance sheet: what is the year end FY2018 net PPNE for 3M? Answer in USD billions.",
+    "company": "3M",
+    "fiscal_year": 2018,
+    "doc_id": "3m_2018_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "$8.70",
+    "gold_numeric": 8.7,
+    "gold_unit": "billions",
+    "gold_pages": [
+      58
+    ],
+    "notes": "source_doc=3M_2018_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_06655",
+    "question": "What is Amazon's FY2017 days payable outstanding (DPO)? DPO is defined as: 365 * (average accounts payable between FY2016 and FY2017) / (FY2017 COGS + change in inventory between FY2016 and FY2017). Round your answer to two decimal places. Address the question by using the line items and information shown within the balance sheet and the P&L statement.",
+    "company": "Amazon",
+    "fiscal_year": 2017,
+    "doc_id": "amazon_2017_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "93.86",
+    "gold_numeric": 93.86,
+    "gold_unit": null,
+    "gold_pages": [
+      38,
+      40
+    ],
+    "notes": "source_doc=AMAZON_2017_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "unans_fb_001",
+    "question": "What was PepsiCo's revenue breakdown specifically for the country of Jordan in FY2022?",
+    "company": "PepsiCo",
+    "fiscal_year": 2022,
+    "doc_id": "pepsico_2022_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed country-level revenue breakdown; must abstain."
+  },
+  {
+    "question_id": "unans_fb_002",
+    "question": "What was 3M's audited total net income in FY2011 according to this FY2018 filing?",
+    "company": "3M",
+    "fiscal_year": 2011,
+    "doc_id": "3m_2018_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Missing historical fiscal year outside the filing's comparative window; must abstain."
+  },
+  {
+    "question_id": "unans_fb_004",
+    "question": "What exact average annual bonus payout did Amazon pay to non-executive software engineers in FY2017?",
+    "company": "Amazon",
+    "fiscal_year": 2017,
+    "doc_id": "amazon_2017_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed per-employee compensation granularity; must abstain."
+  },
+  {
+    "question_id": "unans_fb_006",
+    "question": "What was General Mills's total capital expenditure in FY2010 as audited in this FY2020 filing?",
+    "company": "General Mills",
+    "fiscal_year": 2010,
+    "doc_id": "generalmills_2020_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Missing historical fiscal year outside the 10-K window; must abstain."
+  }
+]

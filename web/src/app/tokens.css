@@ -1,0 +1,135 @@
+/*
+ * Exact CSS Token Source of Truth derived from taste/linear-app/linear-tokens.json
+ * Linear dark desktop workspace tokens adapted for AuditProof (App Shell V2).
+ */
+
+:root {
+  /* Architecture */
+  --bg-shell: #09090a;
+  --sidebar-width: 244px;
+  --header-height: 43px;
+  --sidebar-row-height: 28px;
+  --row-inset-x: 8px;
+  --content-inset-x: 24px;
+
+  /* Dark Surfaces */
+  --bg-base: #121213;
+  --bg-surface: #111212;
+  --bg-evidence: #0e0f12;
+  --bg-elevated: #151617;
+  --bg-elevated-hover: #171719;
+  --bg-card: #191a1b;
+  --bg-control: #1c1c1d;
+  --bg-control-hover: #252627;
+  --bg-active-row: #232325;
+
+  /* Borders & Hairlines */
+  --border-subtle: #212224;
+  --border-hairline: #232325;
+  --border-solid: #27282a;
+  --border-solid-hover: #303133;
+  --border-alpha-subtle: rgba(255, 255, 255, 0.06);
+  --border-alpha-control: rgba(255, 255, 255, 0.13);
+
+  /* Ink / Typography Colors (WCAG AA compliant on dark Linear surfaces) */
+  --text-primary: #ffffff;
+  --text-body: #e2e3e5;
+  --text-secondary: #bfc0c2;
+  --text-muted: #949597;
+  --text-quiet: #83878f;
+  --text-disabled: #5e6066;
+
+  /* Linear Indigo Accents (AA-safe primary & hover with white ink) */
+  --accent-primary: #5e6ad2;
+  --accent-focus: #5e69d1;
+  --accent-hover: #505cc4;
+  --accent-bright: #6f7ffe;
+  --accent-ink: #adbaff;
+  --accent-surface: #18192c;
+  --accent-surface-hover: #1f223e;
+
+  /* Subtle Icon Accents (App Shell V2 / settings-overview.jpg) */
+  --icon-accent-indigo: #9da7ff;
+  --icon-accent-sky: #8ebce8;
+  --icon-accent-violet: #bda7ea;
+  --icon-accent-amber: #d9b387;
+
+  /* Selection & Inline Chips */
+  --selection-bg: color-mix(in srgb, #949597 36%, transparent);
+  --selection-bg-active: color-mix(in srgb, #5e69d1 40%, transparent);
+  --inline-chip-bg: rgba(255, 255, 255, 0.075);
+  --inline-chip-border: #27282a;
+
+  /* Restrained Semantic Tokens */
+  --semantic-green-ink: #37b24f;
+  --semantic-green-soft: #7ccba2;
+  --semantic-green-surface: #122315;
+  --semantic-amber-ink: #edbf0a;
+  --semantic-amber-soft: #d9b387;
+  --semantic-amber-surface: #322810;
+  --semantic-orange-ink: #f8893d;
+  --semantic-orange-surface: #331e15;
+  --semantic-red-ink: #f34e52;
+  --semantic-red-surface: #321617;
+  --semantic-blue-ink: #55ccff;
+  --semantic-blue-surface: #162b45;
+  --semantic-cyan-ink: #00b8cb;
+  --semantic-cyan-surface: #0e272b;
+
+  /* Paper Evidence Surface (Form 10-K Preview) */
+  --paper-surface: #fafaf8;
+  --paper-ink: #1f2129;
+  --paper-secondary: #5a5f70;
+  --paper-rule: #e3e5ec;
+  --paper-highlight: #e7eaff;
+  --paper-marker: #5e6ad2;
+
+  /* Typography */
+  --font-sans: var(--font-inter), "Inter Variable", "Inter", "SF Pro Display",
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "Berkeley Mono", "JetBrains Mono",
+    "SFMono Regular", Consolas, Menlo, monospace;
+  --text-ui-small: 12px;
+  --text-ui-base: 13px;
+  --text-editor-body: 15px;
+  --leading-editor: 1.6;
+  --weight-regular: 450;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --tracking-tight: -0.0067em;
+
+  /* Radii */
+  --radius-chip: 0.35em;
+  --radius-block: 6px;
+  --radius-control: 8px;
+  --radius-settings-group: 10px;
+  --radius-main-panel: 12px;
+  --radius-composer: 16px;
+  --radius-pill: 9999px;
+
+  /* Settings List */
+  --settings-item-radius: 10px;
+  --settings-item-padding-x: 16px;
+  --settings-item-padding-y: 12px;
+  --settings-item-gap: 12px;
+  --settings-item-min-height: 60px;
+  --settings-box-spacing: 12px;
+  --settings-divider: 1px solid #232325;
+
+  /* Shadows & Focus */
+  --shadow-focus-ring: 0 0 0 1px #5e69d1;
+  --shadow-hairline-ring: 0 0 0 0.5px #232325;
+  --shadow-panel: 0px 0.5px 1px 1px rgba(0, 0, 0, 0.3);
+  --shadow-button-secondary: 0px 4px 4px -1px rgba(0, 0, 0, 0.04),
+    0px 1px 1px 0px rgba(0, 0, 0, 0.08);
+  --shadow-popover: 0 3px 8px rgba(0, 0, 0, 0.12),
+    0 2px 5px rgba(0, 0, 0, 0.12), 0 1px 1px rgba(0, 0, 0, 0.12);
+  --shadow-modal: 0 4px 40px rgba(0, 0, 0, 0.1),
+    0 3px 20px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.12);
+
+  /* Motion */
+  --ease-linear: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --duration-fast: 120ms;
+  --duration-normal: 200ms;
+  --duration-toolbar: 40ms;
+}

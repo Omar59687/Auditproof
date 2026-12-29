@@ -1,0 +1,467 @@
+[
+  {
+    "question_id": "financebench_id_02987",
+    "question": "What is the FY2019 fixed asset turnover ratio for Activision Blizzard? Fixed asset turnover ratio is defined as: FY2019 revenue / (average PP&E between FY2018 and FY2019). Round your answer to two decimal places. Base your judgments on the information provided primarily in the statement of income and the statement of financial position.",
+    "company": "Activision Blizzard",
+    "fiscal_year": 2019,
+    "doc_id": "activisionblizzard_2019_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "24.26",
+    "gold_numeric": 24.26,
+    "gold_unit": "ratio",
+    "gold_pages": [
+      69,
+      70
+    ],
+    "notes": "source_doc=ACTIVISIONBLIZZARD_2019_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_04735",
+    "question": "You are an investment banker and your only resource(s) to answer the following question is (are): the statement of financial position and the cash flow statement. Here's the question: what is the FY2015 operating cash flow ratio for Adobe? Operating cash flow ratio is defined as: cash from operations / total current liabilities. Round your answer to two decimal places.",
+    "company": "Adobe",
+    "fiscal_year": 2015,
+    "doc_id": "adobe_2015_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "0.66",
+    "gold_numeric": 0.66,
+    "gold_unit": "ratio",
+    "gold_pages": [
+      59,
+      63
+    ],
+    "notes": "source_doc=ADOBE_2015_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_07507",
+    "question": "What is Adobe's year-over-year change in unadjusted operating income from FY2015 to FY2016 (in units of percents and round to one decimal place)? Give a solution to the question by using the income statement.",
+    "company": "Adobe",
+    "fiscal_year": 2016,
+    "doc_id": "adobe_2016_10k",
+    "category": "yoy_growth",
+    "answerable": true,
+    "gold_answer": "65.4%",
+    "gold_numeric": 65.4,
+    "gold_unit": "%",
+    "gold_pages": [
+      62
+    ],
+    "notes": "source_doc=ADOBE_2016_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_01319",
+    "question": "What is the quantity of restructuring costs directly outlined in AES Corporation's income statements for FY2022? If restructuring costs are not explicitly outlined then state 0.",
+    "company": "AES Corporation",
+    "fiscal_year": 2022,
+    "doc_id": "aes_2022_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "0",
+    "gold_numeric": 0.0,
+    "gold_unit": null,
+    "gold_pages": [
+      132
+    ],
+    "notes": "source_doc=AES_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00222",
+    "question": "Does AMD have a reasonably healthy liquidity profile based on its quick ratio for FY22? If the quick ratio is not relevant to measure liquidity, please state that and explain why.",
+    "company": "AMD",
+    "fiscal_year": 2022,
+    "doc_id": "amd_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Yes. The quick ratio is 1.57, calculated as (cash and cash equivalents+Short term investments+Accounts receivable, net+receivables from related parties)/ (current liabilities).",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      56
+    ],
+    "notes": "source_doc=AMD_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00476",
+    "question": "Which debt securities are registered to trade on a national securities exchange under American Express' name as of 2022?",
+    "company": "American Express",
+    "fiscal_year": 2022,
+    "doc_id": "americanexpress_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "There are none",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      1
+    ],
+    "notes": "source_doc=AMERICANEXPRESS_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_03838",
+    "question": "What is the FY2019 - FY2020 total revenue growth rate for Block (formerly known as Square)? Answer in units of percents and round to one decimal place. Approach the question asked by assuming the standpoint of an investment banking analyst who only has access to the statement of income.",
+    "company": "Block",
+    "fiscal_year": 2020,
+    "doc_id": "block_2020_10k",
+    "category": "yoy_growth",
+    "answerable": true,
+    "gold_answer": "101.5%",
+    "gold_numeric": 101.5,
+    "gold_unit": "%",
+    "gold_pages": [
+      86
+    ],
+    "notes": "source_doc=BLOCK_2020_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00517",
+    "question": "Are there any product categories / service categories that represent more than 20% of Boeing's revenue for FY2022?",
+    "company": "Boeing",
+    "fiscal_year": 2022,
+    "doc_id": "boeing_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Yes. Boeing has product and service categories that represent more than 20% of Boeing's revenue for FY2022. These categories are Commercial Airplanes which comprises 39% of total revenue, Defence which comprises 35% of total revenue and Services which comprises 26% of total revenue.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      62
+    ],
+    "notes": "source_doc=BOEING_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_07966",
+    "question": "What is the FY2017 - FY2019 3 year average of capex as a % of revenue for Activision Blizzard? Answer in units of percents and round to one decimal place. Calculate (or extract) the answer from the statement of income and the cash flow statement.",
+    "company": "Activision Blizzard",
+    "fiscal_year": 2019,
+    "doc_id": "activisionblizzard_2019_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "1.9%",
+    "gold_numeric": 1.9,
+    "gold_unit": "%",
+    "gold_pages": [
+      70,
+      73
+    ],
+    "notes": "source_doc=ACTIVISIONBLIZZARD_2019_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00540",
+    "question": "Roughly how many times has AES Corporation sold its inventory in FY2022? Calculate inventory turnover ratio for the FY2022; if conventional inventory management is not meaningful for the company then state that and explain why.",
+    "company": "AES Corporation",
+    "fiscal_year": 2022,
+    "doc_id": "aes_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "AES has converted inventory 9.5 times in FY 2022.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      130,
+      132
+    ],
+    "notes": "source_doc=AES_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00995",
+    "question": "What are the major products and services that AMD sells as of FY22?",
+    "company": "AMD",
+    "fiscal_year": 2022,
+    "doc_id": "amd_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "AMD sells server microprocessors (CPUs) and graphics processing units (GPUs), data processing units (DPUs), Field Programmable Gate Arrays (FPGAs), and Adaptive System-on-Chip (SoC) products for data centers; CPUs, accelerated processing units (APUs) that integrate CPUs and GPUs, and chipsets for desktop and notebook personal computers; discrete GPUs, and semi-custom SoC products and development services; and embedded CPUs, GPUs, APUs, FPGAs, and Adaptive SoC products.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      4
+    ],
+    "notes": "source_doc=AMD_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_01028",
+    "question": "What are the geographies that American Express primarily operates in as of 2022?",
+    "company": "American Express",
+    "fiscal_year": 2022,
+    "doc_id": "americanexpress_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "United States, EMEA, APAC, and LACC",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      155
+    ],
+    "notes": "source_doc=AMERICANEXPRESS_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_07661",
+    "question": "Using the cash flow statement, answer the following question to the best of your abilities: how much did Block (formerly known as Square) generate in cash flow from operating activities in FY2020? Answer in USD millions.",
+    "company": "Block",
+    "fiscal_year": 2020,
+    "doc_id": "block_2020_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "$382.00",
+    "gold_numeric": 382.0,
+    "gold_unit": "millions",
+    "gold_pages": [
+      90
+    ],
+    "notes": "source_doc=BLOCK_2020_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_01091",
+    "question": "Has Boeing reported any materially important ongoing legal battles from FY2022?",
+    "company": "Boeing",
+    "fiscal_year": 2022,
+    "doc_id": "boeing_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Yes. Multiple lawsuits have been filed against Boeing resulting from a 2018 Lion Air crash and a 2019 Ethiopian Airlines crash.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      113
+    ],
+    "notes": "source_doc=BOEING_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_10420",
+    "question": "Based on the information provided primarily in the statement of financial position and the statement of income, what is AES's FY2022 return on assets (ROA)? ROA is defined as: FY2022 net income / (average total assets between FY2021 and FY2022). Round your answer to two decimal places.",
+    "company": "AES Corporation",
+    "fiscal_year": 2022,
+    "doc_id": "aes_2022_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "-0.02",
+    "gold_numeric": -0.02,
+    "gold_unit": "ratio",
+    "gold_pages": [
+      130,
+      132
+    ],
+    "notes": "source_doc=AES_2022_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_01198",
+    "question": "What drove revenue change as of the FY22 for AMD?",
+    "company": "AMD",
+    "fiscal_year": 2022,
+    "doc_id": "amd_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "In 2022, AMD reported Higher sales of their EPYC server processors, higher semi-custom product sales, and the inclusion of Xilinx embedded product sales",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      43
+    ],
+    "notes": "source_doc=AMD_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00723",
+    "question": "Does AMEX have an improving operating margin profile as of 2022? If operating margin is not a useful metric for a company like this, then state that and explain why.",
+    "company": "American Express",
+    "fiscal_year": 2022,
+    "doc_id": "americanexpress_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Performance is not measured through operating margin",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      96
+    ],
+    "notes": "source_doc=AMERICANEXPRESS_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00678",
+    "question": "Does Boeing have an improving gross margin profile as of FY2022? If gross margin is not a useful metric for a company like this, then state that and explain why.",
+    "company": "Boeing",
+    "fiscal_year": 2022,
+    "doc_id": "boeing_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Yes. Boeing has an improving gross margin profile as of FY2022. Gross profit improved from $3,017 million in FY2021 to $3,502 million in FY2022. Gross margin % improved from 4.8% in FY2021 to 5.3% in FY2022.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      55
+    ],
+    "notes": "source_doc=BOEING_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00917",
+    "question": "What drove operating margin change as of the FY22 for AMD? If operating margin is not a useful metric for a company like this, then please state that and explain why.",
+    "company": "AMD",
+    "fiscal_year": 2022,
+    "doc_id": "amd_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "The decrease in AMD's operating income was primarily driven by amortization of intangible assets associated with the Xilinx acquisition",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      43
+    ],
+    "notes": "source_doc=AMD_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00720",
+    "question": "What drove gross margin change as of the FY2022 for American Express? If gross margin is not a useful metric for a company like this, then please state that and explain why.",
+    "company": "American Express",
+    "fiscal_year": 2022,
+    "doc_id": "americanexpress_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Performance is not measured through gross margin",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      96
+    ],
+    "notes": "source_doc=AMERICANEXPRESS_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "unans_fb_003",
+    "question": "What was Activision Blizzard's revenue breakdown specifically for the country of Jordan in FY2019?",
+    "company": "Activision Blizzard",
+    "fiscal_year": 2019,
+    "doc_id": "activisionblizzard_2019_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed country-level revenue breakdown; must abstain."
+  },
+  {
+    "question_id": "unans_fb_005",
+    "question": "What was Adobe's audited total net income in FY2011 according to this FY2015 filing?",
+    "company": "Adobe",
+    "fiscal_year": 2011,
+    "doc_id": "adobe_2015_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Missing historical fiscal year outside the filing's comparative window; must abstain."
+  },
+  {
+    "question_id": "unans_fb_007",
+    "question": "What is Adobe's audited FY2029 operating income forecast reported in this FY2016 filing?",
+    "company": "Adobe",
+    "fiscal_year": 2029,
+    "doc_id": "adobe_2016_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Future unissued forecast absent from historical filing; must abstain."
+  },
+  {
+    "question_id": "unans_fb_008",
+    "question": "What exact average annual bonus payout did AES Corporation pay to non-executive software engineers in FY2022?",
+    "company": "AES Corporation",
+    "fiscal_year": 2022,
+    "doc_id": "aes_2022_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed per-employee compensation granularity; must abstain."
+  },
+  {
+    "question_id": "unans_fb_009",
+    "question": "What was AMD's total revenue generated specifically in Iceland during Q4 FY2022?",
+    "company": "AMD",
+    "fiscal_year": 2022,
+    "doc_id": "amd_2022_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed single-country quarterly revenue breakdown; must abstain."
+  },
+  {
+    "question_id": "unans_fb_010",
+    "question": "What was American Express's total capital expenditure in FY2010 as audited in this FY2022 filing?",
+    "company": "American Express",
+    "fiscal_year": 2010,
+    "doc_id": "americanexpress_2022_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Missing historical fiscal year outside the 10-K window; must abstain."
+  },
+  {
+    "question_id": "unans_fb_011",
+    "question": "What is Block's audited FY2030 free cash flow projection in this FY2020 filing?",
+    "company": "Block",
+    "fiscal_year": 2030,
+    "doc_id": "block_2020_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Future unissued cash flow projection; must abstain."
+  },
+  {
+    "question_id": "unans_fb_012",
+    "question": "What was Boeing's total operating income attributable exclusively to Estonia in FY2022?",
+    "company": "Boeing",
+    "fiscal_year": 2022,
+    "doc_id": "boeing_2022_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed country-level operating income; must abstain."
+  },
+  {
+    "question_id": "unans_fb_013",
+    "question": "What exact severance amount did Activision Blizzard pay per departing mid-level manager in FY2019?",
+    "company": "Activision Blizzard",
+    "fiscal_year": 2019,
+    "doc_id": "activisionblizzard_2019_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed per-employee severance figure; must abstain."
+  },
+  {
+    "question_id": "unans_fb_014",
+    "question": "What was Adobe's weekly R&D spending breakdown for the third week of October FY2015?",
+    "company": "Adobe",
+    "fiscal_year": 2015,
+    "doc_id": "adobe_2015_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed weekly operating expense granularity; must abstain."
+  }
+]

@@ -1,0 +1,52 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Project Data & Local Workspaces (kept locally, not committed to git)
+data/raw_pdfs/
+data/parsed/
+data/vectors/
+data/models/
+data/financebench/
+data/eval_*/
+data/*.db
+data/*.db-shm
+data/*.db-wal
+**/graphify-out/
+
+# Local Agent / Design Scratch (not part of repo)
+/.agents/
+/taste/
+/skills-lock.json
+
+# Intermediate Eval Scratch (keep canonical eval result folders tracked)
+evals/results_smoke*/
+evals/results_blind_30_gemini/
+evals/results_qwen25_7b/
+evals/results_qwen3_8b/
+evals/results_heldout_30_*/
+evals/results*/traces/
+
+# Web UI (Thread 2)
+web/node_modules/
+web/.next/
+web/out/
+web/test-results/
+web/playwright-report/
+web/tsconfig.tsbuildinfo
+web/.env*
+
+# OS
+.DS_Store
+Thumbs.db

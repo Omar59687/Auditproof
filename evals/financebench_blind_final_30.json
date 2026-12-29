@@ -1,0 +1,467 @@
+[
+  {
+    "question_id": "financebench_id_04412",
+    "question": "We need to calculate a reasonable approximation (or exact number if possible) of a financial metric. Basing your judgment by information plainly provided in the balance sheet and the P&L statement, what is Lockheed Martin's FY2020 asset turnover ratio? Asset turnover ratio is defined as: FY2020 revenue / (average total assets between FY2019 and FY2020). Round your answer to two decimal places.",
+    "company": "Lockheed Martin",
+    "fiscal_year": 2020,
+    "doc_id": "lockheedmartin_2020_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "1.33",
+    "gold_numeric": 1.33,
+    "gold_unit": "ratio",
+    "gold_pages": [
+      67,
+      69
+    ],
+    "notes": "source_doc=LOCKHEEDMARTIN_2020_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_03031",
+    "question": "What is Lockheed Martin's FY2021 net working capital? Define net working capital as total current assets less total current liabilities. Answer in USD millions. Respond to the question by assuming the perspective of an investment analyst who can only use the details shown within the balance sheet.",
+    "company": "Lockheed Martin",
+    "fiscal_year": 2021,
+    "doc_id": "lockheedmartin_2021_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "$5818.00",
+    "gold_numeric": 5818.0,
+    "gold_unit": "millions",
+    "gold_pages": [
+      68
+    ],
+    "notes": "source_doc=LOCKHEEDMARTIN_2021_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_03718",
+    "question": "What is Lockheed Martin's 2 year total revenue CAGR from FY2020 to FY2022 (in units of percents and round to one decimal place)? Provide a response to the question by primarily using the statement of income.",
+    "company": "Lockheed Martin",
+    "fiscal_year": 2022,
+    "doc_id": "lockheedmartin_2022_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "0.4%",
+    "gold_numeric": 0.4,
+    "gold_unit": "%",
+    "gold_pages": [
+      63
+    ],
+    "notes": "source_doc=LOCKHEEDMARTIN_2022_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_04171",
+    "question": "Basing your judgments off of the balance sheet, what is the year end FY2018 amount of accounts payable for MGM Resorts? Answer in USD millions.",
+    "company": "MGM Resorts",
+    "fiscal_year": 2018,
+    "doc_id": "mgmresorts_2018_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "$303.00",
+    "gold_numeric": 303.0,
+    "gold_unit": "millions",
+    "gold_pages": [
+      57
+    ],
+    "notes": "source_doc=MGMRESORTS_2018_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_03849",
+    "question": "What is the FY2018 - FY2020 3 year average of capex as a % of revenue for MGM Resorts? Answer in units of percents and round to one decimal place. Please utilize information provided primarily within the statement of cash flows and the statement of income.",
+    "company": "MGM Resorts",
+    "fiscal_year": 2020,
+    "doc_id": "mgmresorts_2020_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "7.9%",
+    "gold_numeric": 7.9,
+    "gold_unit": "%",
+    "gold_pages": [
+      65,
+      67
+    ],
+    "notes": "source_doc=MGMRESORTS_2020_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_01254",
+    "question": "Has MGM Resorts paid dividends to common shareholders in FY2022?",
+    "company": "MGM Resorts",
+    "fiscal_year": 2022,
+    "doc_id": "mgmresorts_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Yes. MGM maintained 0.01$ per share annual dividend through out FY 2022.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      32
+    ],
+    "notes": "source_doc=MGMRESORTS_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_04700",
+    "question": "What is the FY2016 COGS for Microsoft? Please state answer in USD millions. Provide a response to the question by primarily using the statement of income.",
+    "company": "Microsoft",
+    "fiscal_year": 2016,
+    "doc_id": "microsoft_2016_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "$32780.00",
+    "gold_numeric": 32780.0,
+    "gold_unit": "millions",
+    "gold_pages": [
+      52
+    ],
+    "notes": "source_doc=MICROSOFT_2016_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00552",
+    "question": "Has Microsoft increased its debt on balance sheet between FY2023 and the FY2022 period?",
+    "company": "Microsoft",
+    "fiscal_year": 2023,
+    "doc_id": "microsoft_2023_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "No. Microsoft decreased its debt by $2.5bn in FY 2023 vs FY 2022.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      60
+    ],
+    "notes": "source_doc=MICROSOFT_2023_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_04458",
+    "question": "We want to calculate a financial metric. Please help us compute it by basing your answers off of the statement of income and the statement of cash flows. Here's the question: what is the FY2015 unadjusted EBITDA % margin for Netflix? Calculate unadjusted EBITDA using unadjusted operating income and D&A (from cash flow statement).",
+    "company": "Netflix",
+    "fiscal_year": 2015,
+    "doc_id": "netflix_2015_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "5.4%",
+    "gold_numeric": 5.4,
+    "gold_unit": "%",
+    "gold_pages": [
+      40,
+      42
+    ],
+    "notes": "source_doc=NETFLIX_2015_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_03282",
+    "question": "What is Netflix's year end FY2017 total current liabilities (in USD millions)? Base your judgments on the information provided primarily in the balance sheet.",
+    "company": "Netflix",
+    "fiscal_year": 2017,
+    "doc_id": "netflix_2017_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "$5466.00",
+    "gold_numeric": 5466.0,
+    "gold_unit": "millions",
+    "gold_pages": [
+      45
+    ],
+    "notes": "source_doc=NETFLIX_2017_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_04302",
+    "question": "We need to calculate a reasonable approximation (or exact number if possible) of a financial metric. Basing your judgment by information plainly provided in the statement of income, what is Nike's three year average of cost of goods sold as a % of revenue from FY2016 to FY2018? Answer in units of percents and round to one decimal place.",
+    "company": "Nike",
+    "fiscal_year": 2018,
+    "doc_id": "nike_2018_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "55.1%",
+    "gold_numeric": 55.1,
+    "gold_unit": "%",
+    "gold_pages": [
+      46
+    ],
+    "notes": "source_doc=NIKE_2018_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_03531",
+    "question": "According to the details clearly outlined within the balance sheet, how much total current assets did Nike have at the end of FY2019? Answer in USD millions.",
+    "company": "Nike",
+    "fiscal_year": 2019,
+    "doc_id": "nike_2019_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "$16525.00",
+    "gold_numeric": 16525.0,
+    "gold_unit": "millions",
+    "gold_pages": [
+      54
+    ],
+    "notes": "source_doc=NIKE_2019_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_04080",
+    "question": "When primarily referencing the income statement and the statement of financial position, what is the FY2021 inventory turnover ratio for Nike? Inventory turnover ratio is defined as: (FY2021 COGS) / (average inventory between FY2020 and FY2021). Round your answer to two decimal places.",
+    "company": "Nike",
+    "fiscal_year": 2021,
+    "doc_id": "nike_2021_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "3.46",
+    "gold_numeric": 3.46,
+    "gold_unit": "ratio",
+    "gold_pages": [
+      59,
+      61
+    ],
+    "notes": "source_doc=NIKE_2021_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_01163",
+    "question": "Among operations, investing, and financing activities, which brought in the most (or lost the least) cash flow for Nike in FY2023?",
+    "company": "Nike",
+    "fiscal_year": 2023,
+    "doc_id": "nike_2023_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Among the three, cash flow from operations was the highest for Nike in FY2023.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      62
+    ],
+    "notes": "source_doc=NIKE_2023_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00080",
+    "question": "Does Paypal have positive working capital based on FY2022 data? If working capital is not a useful or relevant metric for this company, then please state that and explain why.",
+    "company": "Paypal",
+    "fiscal_year": 2022,
+    "doc_id": "paypal_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Yes. Paypal has a positive working capital of $ 1.6Bn as of FY2022 end.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      61
+    ],
+    "notes": "source_doc=PAYPAL_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00302",
+    "question": "Did Pfizer grow its PPNE between FY20 and FY21?",
+    "company": "Pfizer",
+    "fiscal_year": 2021,
+    "doc_id": "pfizer_2021_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Yes, change in PPNE was positive year over year",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      59
+    ],
+    "notes": "source_doc=PFIZER_2021_10K; doc_type=10-K; question_type=novel-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00746",
+    "question": "Which debt securities are registered to trade on a national securities exchange under Ulta Beauty's name as of FY2023?",
+    "company": "Ulta Beauty",
+    "fiscal_year": 2023,
+    "doc_id": "ultabeauty_2023_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "There are none",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      1
+    ],
+    "notes": "source_doc=ULTABEAUTY_2023_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00859",
+    "question": "Among all of the derivative instruments that Verizon used to manage the exposure to fluctuations of foreign currencies exchange rates or interest rates, which one had the highest notional value in FY 2021?",
+    "company": "Verizon",
+    "fiscal_year": 2021,
+    "doc_id": "verizon_2021_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Cross currency swaps. Its notional value was $32,502 million.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      85
+    ],
+    "notes": "source_doc=VERIZON_2021_10K; doc_type=10-K; question_type=novel-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00216",
+    "question": "Does Verizon have a reasonably healthy liquidity profile based on its quick ratio for FY 2022? If the quick ratio is not relevant to measure liquidity, please state that and explain why.",
+    "company": "Verizon",
+    "fiscal_year": 2022,
+    "doc_id": "verizon_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "No. The quick ratio was approximately 0.54 for Verizon. It indicated that Verizon does not have a healthy liquidity profile.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      56
+    ],
+    "notes": "source_doc=VERIZON_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_06247",
+    "question": "What is FY2018 days payable outstanding (DPO) for Walmart? DPO is defined as: 365 * (average accounts payable between FY2017 and FY2018) / (FY2018 COGS + change in inventory between FY2017 and FY2018). Round your answer to two decimal places. Please base your judgments on the information provided primarily in the statement of financial position and the P&L statement.",
+    "company": "Walmart",
+    "fiscal_year": 2018,
+    "doc_id": "walmart_2018_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "42.69",
+    "gold_numeric": 42.69,
+    "gold_unit": null,
+    "gold_pages": [
+      57,
+      59
+    ],
+    "notes": "source_doc=WALMART_2018_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "unans_fb_025",
+    "question": "What was Lockheed Martin's revenue breakdown specifically for the country of Jordan in FY2020?",
+    "company": "Lockheed Martin",
+    "fiscal_year": 2020,
+    "doc_id": "lockheedmartin_2020_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed country-level revenue breakdown; must abstain."
+  },
+  {
+    "question_id": "unans_fb_026",
+    "question": "What was Lockheed Martin's audited total net income in FY2011 according to this FY2021 filing?",
+    "company": "Lockheed Martin",
+    "fiscal_year": 2011,
+    "doc_id": "lockheedmartin_2021_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Missing historical fiscal year outside the filing's comparative window; must abstain."
+  },
+  {
+    "question_id": "unans_fb_027",
+    "question": "What is Lockheed Martin's audited FY2029 operating income forecast reported in this FY2022 filing?",
+    "company": "Lockheed Martin",
+    "fiscal_year": 2029,
+    "doc_id": "lockheedmartin_2022_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Future unissued forecast absent from historical filing; must abstain."
+  },
+  {
+    "question_id": "unans_fb_028",
+    "question": "What exact average annual bonus payout did MGM Resorts pay to non-executive software engineers in FY2018?",
+    "company": "MGM Resorts",
+    "fiscal_year": 2018,
+    "doc_id": "mgmresorts_2018_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed per-employee compensation granularity; must abstain."
+  },
+  {
+    "question_id": "unans_fb_029",
+    "question": "What was MGM Resorts's total revenue generated specifically in Iceland during Q4 FY2020?",
+    "company": "MGM Resorts",
+    "fiscal_year": 2020,
+    "doc_id": "mgmresorts_2020_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed single-country quarterly revenue breakdown; must abstain."
+  },
+  {
+    "question_id": "unans_fb_030",
+    "question": "What was MGM Resorts's total capital expenditure in FY2010 as audited in this FY2022 filing?",
+    "company": "MGM Resorts",
+    "fiscal_year": 2010,
+    "doc_id": "mgmresorts_2022_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Missing historical fiscal year outside the 10-K window; must abstain."
+  },
+  {
+    "question_id": "unans_fb_031",
+    "question": "What is Microsoft's audited FY2030 free cash flow projection in this FY2016 filing?",
+    "company": "Microsoft",
+    "fiscal_year": 2030,
+    "doc_id": "microsoft_2016_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Future unissued cash flow projection; must abstain."
+  },
+  {
+    "question_id": "unans_fb_032",
+    "question": "What was Microsoft's total operating income attributable exclusively to Estonia in FY2023?",
+    "company": "Microsoft",
+    "fiscal_year": 2023,
+    "doc_id": "microsoft_2023_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed country-level operating income; must abstain."
+  },
+  {
+    "question_id": "unans_fb_033",
+    "question": "What exact severance amount did Netflix pay per departing mid-level manager in FY2015?",
+    "company": "Netflix",
+    "fiscal_year": 2015,
+    "doc_id": "netflix_2015_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed per-employee severance figure; must abstain."
+  },
+  {
+    "question_id": "unans_fb_034",
+    "question": "What was Netflix's weekly R&D spending breakdown for the third week of October FY2017?",
+    "company": "Netflix",
+    "fiscal_year": 2017,
+    "doc_id": "netflix_2017_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed weekly operating expense granularity; must abstain."
+  }
+]

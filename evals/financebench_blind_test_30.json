@@ -1,0 +1,470 @@
+[
+  {
+    "question_id": "financebench_id_03882",
+    "question": "What is Amcor's year end FY2020 net AR (in USD millions)? Address the question by adopting the perspective of a financial analyst who can only use the details shown within the balance sheet.",
+    "company": "Amcor",
+    "fiscal_year": 2020,
+    "doc_id": "amcor_2020_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "$1616.00",
+    "gold_numeric": 1616.0,
+    "gold_unit": "millions",
+    "gold_pages": [
+      50
+    ],
+    "notes": "source_doc=AMCOR_2020_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00799",
+    "question": "Has AMCOR's quick ratio improved or declined between FY2023 and FY2022? If the quick ratio is not something that a financial analyst would ask about a company like this, then state that and explain why.",
+    "company": "Amcor",
+    "fiscal_year": 2023,
+    "doc_id": "amcor_2023_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "The quick ratio has slightly improved from 0.67 times to 0.69 times between FY 2023 and FY 2022.(3.4% jump)",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      52
+    ],
+    "notes": "source_doc=AMCOR_2023_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_05718",
+    "question": "How much (in USD billions) did American Water Works pay out in cash dividends for FY2020? Compute or extract the answer by primarily using the details outlined in the statement of cash flows.",
+    "company": "American Water Works",
+    "fiscal_year": 2020,
+    "doc_id": "americanwaterworks_2020_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "$0.40",
+    "gold_numeric": 0.4,
+    "gold_unit": "billions",
+    "gold_pages": [
+      86
+    ],
+    "notes": "source_doc=AMERICANWATERWORKS_2020_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_04254",
+    "question": "Basing your judgments off of the cash flow statement and the income statement, what is American Water Works's FY2021 unadjusted operating income + depreciation and amortization from the cash flow statement (unadjusted EBITDA) in USD millions?",
+    "company": "American Water Works",
+    "fiscal_year": 2021,
+    "doc_id": "americanwaterworks_2021_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "$1832.00",
+    "gold_numeric": 1832.0,
+    "gold_unit": "millions",
+    "gold_pages": [
+      86,
+      88
+    ],
+    "notes": "source_doc=AMERICANWATERWORKS_2021_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00070",
+    "question": "Does American Water Works have positive working capital based on FY2022 data? If working capital is not a useful or relevant metric for this company, then please state that and explain why.",
+    "company": "American Water Works",
+    "fiscal_year": 2022,
+    "doc_id": "americanwaterworks_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "No, American Water Works had negative working capital of -$1561M in FY 2022.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      81,
+      82
+    ],
+    "notes": "source_doc=AMERICANWATERWORKS_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_02608",
+    "question": "In agreement with the information outlined in the income statement, what is the FY2015 - FY2017 3 year average net profit margin (as a %) for Best Buy? Answer in units of percents and round to one decimal place.",
+    "company": "Best Buy",
+    "fiscal_year": 2017,
+    "doc_id": "bestbuy_2017_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "2.8%",
+    "gold_numeric": 2.8,
+    "gold_unit": "%",
+    "gold_pages": [
+      56
+    ],
+    "notes": "source_doc=BESTBUY_2017_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_04417",
+    "question": "What is the year end FY2019 total amount of inventories for Best Buy? Answer in USD millions. Base your judgments on the information provided primarily in the balance sheet.",
+    "company": "Best Buy",
+    "fiscal_year": 2019,
+    "doc_id": "bestbuy_2019_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "$5409.00",
+    "gold_numeric": 5409.0,
+    "gold_unit": "millions",
+    "gold_pages": [
+      52
+    ],
+    "notes": "source_doc=BESTBUY_2019_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00685",
+    "question": "Are Best Buy's gross margins historically consistent (not fluctuating more than roughly 2% each year)? If gross margins are not a relevant metric for a company like this, then please state that and explain why.",
+    "company": "Best Buy",
+    "fiscal_year": 2023,
+    "doc_id": "bestbuy_2023_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Yes, the margins have been consistent, there has been a minor decline of 1.1% in gross margins between FY2022 and FY2023.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      40
+    ],
+    "notes": "source_doc=BESTBUY_2023_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_03473",
+    "question": "What is the FY2017 return on assets (ROA) for Coca Cola? ROA is defined as: FY2017 net income / (average total assets between FY2016 and FY2017). Round your answer to two decimal places. Give a response to the question by relying on the details shown in the balance sheet and the P&L statement.",
+    "company": "Coca-Cola",
+    "fiscal_year": 2017,
+    "doc_id": "cocacola_2017_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "0.01",
+    "gold_numeric": 0.01,
+    "gold_unit": "ratio",
+    "gold_pages": [
+      74,
+      76
+    ],
+    "notes": "source_doc=COCACOLA_2017_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_09724",
+    "question": "What is Coca Cola's FY2021 COGS % margin? Calculate what was asked by utilizing the line items clearly shown in the income statement.",
+    "company": "Coca-Cola",
+    "fiscal_year": 2021,
+    "doc_id": "cocacola_2021_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "39.7%",
+    "gold_numeric": 39.7,
+    "gold_unit": "%",
+    "gold_pages": [
+      62
+    ],
+    "notes": "source_doc=COCACOLA_2021_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_06272",
+    "question": "What is Coca Cola's FY2022 dividend payout ratio (using total cash dividends paid and net income attributable to shareholders)? Round answer to two decimal places. Answer the question asked by assuming you only have access to information clearly displayed in the cash flow statement and the income statement.",
+    "company": "Coca-Cola",
+    "fiscal_year": 2022,
+    "doc_id": "cocacola_2022_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "0.8",
+    "gold_numeric": 0.8,
+    "gold_unit": "ratio",
+    "gold_pages": [
+      63,
+      66
+    ],
+    "notes": "source_doc=COCACOLA_2022_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_10130",
+    "question": "Based on the information provided primarily in the balance sheet and the statement of income, what is FY2020 days payable outstanding (DPO) for Corning? DPO is defined as: 365 * (average accounts payable between FY2019 and FY2020) / (FY2020 COGS + change in inventory between FY2019 and FY2020). Round your answer to two decimal places.",
+    "company": "Corning",
+    "fiscal_year": 2020,
+    "doc_id": "corning_2020_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "63.86",
+    "gold_numeric": 63.86,
+    "gold_unit": null,
+    "gold_pages": [
+      70,
+      72
+    ],
+    "notes": "source_doc=CORNING_2020_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_02981",
+    "question": "Taking into account the information outlined in the income statement, what is the FY2019 - FY2021 3 year average unadjusted operating income % margin for Corning? Answer in units of percents and round to one decimal place.",
+    "company": "Corning",
+    "fiscal_year": 2021,
+    "doc_id": "corning_2021_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "10.3%",
+    "gold_numeric": 10.3,
+    "gold_unit": "%",
+    "gold_pages": [
+      65
+    ],
+    "notes": "source_doc=CORNING_2021_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_01346",
+    "question": "How much has the effective tax rate of Corning changed between FY2021 and FY2022?",
+    "company": "Corning",
+    "fiscal_year": 2022,
+    "doc_id": "corning_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "The effective tax rate of Corning has changed from 20% in FY2021 to 23% in FY 2022.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      24
+    ],
+    "notes": "source_doc=CORNING_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_04209",
+    "question": "Using only the information within the balance sheet, how much total assets did Costco have at the end of FY2021? Answer in USD millions.",
+    "company": "Costco",
+    "fiscal_year": 2021,
+    "doc_id": "costco_2021_10k",
+    "category": "single_table_lookup",
+    "answerable": true,
+    "gold_answer": "$59268.00",
+    "gold_numeric": 59268.0,
+    "gold_unit": "millions",
+    "gold_pages": [
+      38
+    ],
+    "notes": "source_doc=COSTCO_2021_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_05915",
+    "question": "What is the FY2018 fixed asset turnover ratio for CVS Health? Fixed asset turnover ratio is defined as: FY2018 revenue / (average PP&E between FY2017 and FY2018). Round your answer to two decimal places. Calculate what was asked by utilizing the line items clearly shown in the P&L statement and the balance sheet.",
+    "company": "CVS Health",
+    "fiscal_year": 2018,
+    "doc_id": "cvshealth_2018_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "17.98",
+    "gold_numeric": 17.98,
+    "gold_unit": "ratio",
+    "gold_pages": [
+      302,
+      304
+    ],
+    "notes": "source_doc=CVSHEALTH_2018_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00790",
+    "question": "Is CVS Health a capital-intensive business based on FY2022 data?",
+    "company": "CVS Health",
+    "fiscal_year": 2022,
+    "doc_id": "cvshealth_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Yes, CVS Health requires an extensive asset base to operate, which is evident from its ROA of only 1.82% in 2022 and 3.39% in 2021, though it should be noted that a significant portion of this asset base is goodwill, and CVS's fixed assets/total assets ratio is on the lower side of 5.6%.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      108,
+      110
+    ],
+    "notes": "source_doc=CVSHEALTH_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00956",
+    "question": "Are JnJ's FY2022 financials that of a high growth company?",
+    "company": "Johnson & Johnson",
+    "fiscal_year": 2022,
+    "doc_id": "johnson_johnson_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "No, JnJ's FY2022 financials are not of a high growth company as sales grew by 1.3% in FY2022.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      28
+    ],
+    "notes": "source_doc=JOHNSON_JOHNSON_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_00206",
+    "question": "Are JPM's gross margins historically consistent (not fluctuating more than roughly 2% each year)? If gross margins are not a relevant metric for a company like this, then please state that and explain why.",
+    "company": "JPMorgan",
+    "fiscal_year": 2022,
+    "doc_id": "jpmorgan_2022_10k",
+    "category": "narrative",
+    "answerable": true,
+    "gold_answer": "Since JPM is a financial institution, gross margin is not a relevant metric.",
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [
+      3
+    ],
+    "notes": "source_doc=JPMORGAN_2022_10K; doc_type=10-K; question_type=domain-relevant; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "financebench_id_10499",
+    "question": "What is Kraft Heinz's FY2019 inventory turnover ratio? Inventory turnover ratio is defined as: (FY2019 COGS) / (average inventory between FY2018 and FY2019). Round your answer to two decimal places. Please base your judgments on the information provided primarily in the balance sheet and the P&L statement.",
+    "company": "Kraft Heinz",
+    "fiscal_year": 2019,
+    "doc_id": "kraftheinz_2019_10k",
+    "category": "ratio",
+    "answerable": true,
+    "gold_answer": "6.25",
+    "gold_numeric": 6.25,
+    "gold_unit": "ratio",
+    "gold_pages": [
+      50,
+      52
+    ],
+    "notes": "source_doc=KRAFTHEINZ_2019_10K; doc_type=10-K; question_type=metrics-generated; subset=OPEN_SOURCE"
+  },
+  {
+    "question_id": "unans_fb_015",
+    "question": "What was Amcor's revenue breakdown specifically for the country of Jordan in FY2020?",
+    "company": "Amcor",
+    "fiscal_year": 2020,
+    "doc_id": "amcor_2020_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed country-level revenue breakdown; must abstain."
+  },
+  {
+    "question_id": "unans_fb_016",
+    "question": "What was Amcor's audited total net income in FY2011 according to this FY2023 filing?",
+    "company": "Amcor",
+    "fiscal_year": 2011,
+    "doc_id": "amcor_2023_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Missing historical fiscal year outside the filing's comparative window; must abstain."
+  },
+  {
+    "question_id": "unans_fb_017",
+    "question": "What is American Water Works's audited FY2029 operating income forecast reported in this FY2020 filing?",
+    "company": "American Water Works",
+    "fiscal_year": 2029,
+    "doc_id": "americanwaterworks_2020_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Future unissued forecast absent from historical filing; must abstain."
+  },
+  {
+    "question_id": "unans_fb_018",
+    "question": "What exact average annual bonus payout did American Water Works pay to non-executive software engineers in FY2021?",
+    "company": "American Water Works",
+    "fiscal_year": 2021,
+    "doc_id": "americanwaterworks_2021_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed per-employee compensation granularity; must abstain."
+  },
+  {
+    "question_id": "unans_fb_019",
+    "question": "What was American Water Works's total revenue generated specifically in Iceland during Q4 FY2022?",
+    "company": "American Water Works",
+    "fiscal_year": 2022,
+    "doc_id": "americanwaterworks_2022_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed single-country quarterly revenue breakdown; must abstain."
+  },
+  {
+    "question_id": "unans_fb_020",
+    "question": "What was Best Buy's total capital expenditure in FY2010 as audited in this FY2017 filing?",
+    "company": "Best Buy",
+    "fiscal_year": 2010,
+    "doc_id": "bestbuy_2017_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Missing historical fiscal year outside the 10-K window; must abstain."
+  },
+  {
+    "question_id": "unans_fb_021",
+    "question": "What is Best Buy's audited FY2030 free cash flow projection in this FY2019 filing?",
+    "company": "Best Buy",
+    "fiscal_year": 2030,
+    "doc_id": "bestbuy_2019_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Future unissued cash flow projection; must abstain."
+  },
+  {
+    "question_id": "unans_fb_022",
+    "question": "What was Best Buy's total operating income attributable exclusively to Estonia in FY2023?",
+    "company": "Best Buy",
+    "fiscal_year": 2023,
+    "doc_id": "bestbuy_2023_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed country-level operating income; must abstain."
+  },
+  {
+    "question_id": "unans_fb_023",
+    "question": "What exact severance amount did Coca-Cola pay per departing mid-level manager in FY2017?",
+    "company": "Coca-Cola",
+    "fiscal_year": 2017,
+    "doc_id": "cocacola_2017_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed per-employee severance figure; must abstain."
+  },
+  {
+    "question_id": "unans_fb_024",
+    "question": "What was Coca-Cola's weekly R&D spending breakdown for the third week of October FY2021?",
+    "company": "Coca-Cola",
+    "fiscal_year": 2021,
+    "doc_id": "cocacola_2021_10k",
+    "category": "unanswerable",
+    "answerable": false,
+    "gold_answer": null,
+    "gold_numeric": null,
+    "gold_unit": null,
+    "gold_pages": [],
+    "notes": "Undisclosed weekly operating expense granularity; must abstain."
+  }
+]
