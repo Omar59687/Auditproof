@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 import pymupdf
+import pytest
 
 from auditproof.api import create_app
 from auditproof.config import Settings
@@ -167,6 +168,76 @@ def test_vision_vlm_request_structure_and_graceful_fallback() -> None:
     failing_client = _FakeOpenAIClient(error=RuntimeError("model not found"))
     failing_vlm_fn = make_vision_vlm_fn(settings, client=failing_client)
     assert failing_vlm_fn(2, png_bytes, "figure_1") == ""
+
+
+class NotFoundError(Exception):
+    pass
+
+
+class _StatusError(Exception):
+    def __init__(self, message: str, status_code: int) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class _SequentialCompletions:
+    def __init__(self, outcomes: list[Exception | str]) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self._outcomes = list(outcomes)
+
+    def create(self, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        outcome = self._outcomes[len(self.calls) - 1]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=outcome))]
+        )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _StatusError("endpoint rejected request", status_code=404),
+        NotFoundError("resource missing"),
+        RuntimeError("model 'qwen2.5vl:7b' not found"),
+        ConnectionError("Connection refused by host"),
+    ],
+)
+def test_vision_vlm_circuit_breaker_short_circuits_on_unavailable_model(
+    error: Exception,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    settings = Settings(_env_file=None, vision_model="qwen2.5vl:7b")
+    png_bytes = _make_solid_png(120, 80)
+    failing_client = _FakeOpenAIClient(error=error)
+    vlm_fn = make_vision_vlm_fn(settings, client=failing_client)
+
+    with caplog.at_level("WARNING", logger="auditproof.ingest.ocr_vision"):
+        assert vlm_fn(1, png_bytes, "figure_1") == ""
+        assert vlm_fn(2, png_bytes, "figure_2") == ""
+        assert vlm_fn(3, png_bytes, "figure_3") == ""
+
+    assert len(failing_client.completions.calls) == 1
+    assert len(caplog.records) == 1
+    assert "disabling chart VLM for remaining images" in caplog.records[0].getMessage()
+
+
+def test_vision_vlm_transient_error_does_not_trip_circuit_breaker() -> None:
+    settings = Settings(_env_file=None, vision_model="qwen2.5vl:7b")
+    png_bytes = _make_solid_png(120, 80)
+    completions = _SequentialCompletions(
+        [
+            ValueError("corrupt crop"),
+            "Line chart showing steady growth (visual estimate).",
+        ]
+    )
+    client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    vlm_fn = make_vision_vlm_fn(settings, client=client)
+
+    assert vlm_fn(1, png_bytes, "figure_1") == ""
+    assert vlm_fn(2, png_bytes, "figure_2") == "Line chart showing steady growth (visual estimate)."
+    assert len(completions.calls) == 2
 
 
 def test_pdf_parser_skips_tiny_images_and_crops_charts(tmp_path: Path) -> None:

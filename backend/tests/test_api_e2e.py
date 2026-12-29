@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import json
 from pathlib import Path
+import sqlite3
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -155,3 +157,119 @@ def test_ingest_then_query_then_audit_log_e2e(tmp_path: Path) -> None:
     assert md.status_code == 200
     assert "VERIFIED" in md.text
     assert "-2.8005" in md.text
+
+
+def _make_large_pdf_bytes(num_pages: int = 36) -> bytes:
+    """Create a multi-page PDF with >32 chunks, including one text block >2500 chars."""
+    doc = pymupdf.open()
+    long_sentence = (
+        "Consolidated revenue disclosures and operational segment commentary across "
+        "regional subsidiaries remain subject to periodic audit adjustments. "
+    )
+    long_paragraph = (long_sentence * 22).strip()
+    assert len(long_paragraph) > 2500
+
+    p1 = doc.new_page(width=612, height=1400)
+    p1.insert_textbox(
+        pymupdf.Rect(36, 36, 576, 1364),
+        long_paragraph,
+        fontsize=8,
+    )
+
+    for page_num in range(2, num_pages + 1):
+        page = doc.new_page(width=612, height=792)
+        page.insert_text(
+            (72, 72),
+            f"Section {page_num}: Quarterly revenue summary note for reporting period {page_num}.",
+            fontsize=11,
+        )
+
+    pdf_bytes = doc.tobytes()
+    doc.close()
+    return pdf_bytes
+
+
+class _RecordingEmbedLLM(_StubLLM):
+    def __init__(self) -> None:
+        super().__init__()
+        self.embed_batches: list[list[str]] = []
+
+    def embed(self, texts: list[str], *, model: str | None = None) -> list[list[float]]:
+        self.embed_batches.append(list(texts))
+        return [[float(idx + 1), 0.5, 0.25] for idx, _ in enumerate(texts)]
+
+
+class _FailingEmbedLLM(_StubLLM):
+    def embed(self, texts: list[str], *, model: str | None = None) -> list[list[float]]:
+        raise RuntimeError("Embedding endpoint offline")
+
+
+def test_ingest_batches_and_truncates_embeddings(tmp_path: Path) -> None:
+    settings = Settings(_env_file=None, data_dir=tmp_path, enable_reranker=False)
+    llm = _RecordingEmbedLLM()
+    client = TestClient(create_app(settings=settings, llm_client=llm))
+
+    pdf_bytes = _make_large_pdf_bytes(num_pages=36)
+    resp = client.post(
+        "/api/v1/documents/ingest",
+        files={"file": ("CORP_FY2024_10K.pdf", pdf_bytes, "application/pdf")},
+        data={"company": "Corp Inc.", "fiscal_year": "2024", "doc_type": "10-K"},
+    )
+    assert resp.status_code == 201
+    stats = resp.json()["stats"]
+    assert stats["text_chunks"] > 32
+
+    assert len(llm.embed_batches) >= 2
+    assert all(len(batch) <= 32 for batch in llm.embed_batches)
+    all_embedded_texts = [t for batch in llm.embed_batches for t in batch]
+    assert len(all_embedded_texts) == stats["text_chunks"]
+    assert all(len(t) <= 2500 for t in all_embedded_texts)
+    assert any(len(t) == 2500 for t in all_embedded_texts)
+
+    with closing(sqlite3.connect(settings.db_path)) as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) FROM chunk_embeddings WHERE doc_id = ?",
+            ("corp_2024_10k",),
+        ).fetchone()
+    assert row is not None and row[0] == stats["text_chunks"]
+
+
+def test_query_offline_fallback_keeps_reranker_active(tmp_path: Path) -> None:
+    settings = Settings(_env_file=None, data_dir=tmp_path, enable_reranker=False)
+    rerank_calls: list[tuple[str, int]] = []
+
+    def _recording_reranker(
+        question: str, candidates: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        rerank_calls.append((question, len(candidates)))
+        return [
+            {**cand, "rerank_score": float(len(candidates) - idx)}
+            for idx, cand in enumerate(candidates)
+        ]
+
+    client = TestClient(
+        create_app(
+            settings=settings,
+            llm_client=_FailingEmbedLLM(),
+            rerank_fn=_recording_reranker,
+        )
+    )
+
+    ingested = client.post(
+        "/api/v1/documents/ingest",
+        files={"file": ("AAPL_FY2023_10K.pdf", _make_sample_pdf_bytes(), "application/pdf")},
+        data={"company": "Apple Inc.", "fiscal_year": "2023", "doc_type": "10-K"},
+    )
+    assert ingested.status_code == 201
+
+    resp = client.post(
+        "/api/v1/query",
+        json={
+            "question": "What was Apple's YoY total net sales growth in FY2023?",
+            "filters": {"company": "Apple Inc.", "fiscal_years": [2023], "doc_ids": []},
+            "strict_mode": True,
+        },
+    )
+    assert resp.status_code == 200
+    assert len(rerank_calls) >= 1
+    assert rerank_calls[0][1] > 0

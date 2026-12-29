@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from auditproof.api import create_app
+from auditproof.api import _infer_provider, create_app
 from auditproof.config import Settings
 from auditproof.storage import AuditStore
 
@@ -114,3 +114,42 @@ def test_documents_pages_file_and_audit_logs_endpoints(tmp_path: Path) -> None:
     assert "text/markdown" in audit_md.headers["content-type"]
     assert "VERIFIED" in audit_md.text
     assert client.get("/api/v1/audit-logs/unknown_run").status_code == 404
+
+
+def test_document_file_served_inline_for_viewer(tmp_path: Path) -> None:
+    settings = Settings(_env_file=None, data_dir=tmp_path)
+    _seed_store(settings)
+    client = TestClient(create_app(settings))
+
+    pdf = client.get("/api/v1/documents/aapl_2023_10k/file")
+    assert pdf.status_code == 200
+    disposition = pdf.headers.get("content-disposition", "")
+    assert disposition.lower().startswith("inline;"), f"Expected inline disposition, got: {disposition!r}"
+    assert "attachment" not in disposition.lower()
+
+
+def test_infer_provider_and_cors_origins(tmp_path: Path) -> None:
+    assert _infer_provider("https://api.groq.com/openai/v1") == "groq"
+    assert _infer_provider("https://generativelanguage.googleapis.com/v1beta/openai/") == "gemini"
+    assert _infer_provider("http://localhost:11434/v1") == "ollama"
+    assert _infer_provider("http://localhost:1234/v1") == "lmstudio"
+    assert _infer_provider("https://api.openai.com/v1") == "openai"
+    assert _infer_provider("https://example.internal/v1") == "openai-compatible"
+
+    settings = Settings(_env_file=None, data_dir=tmp_path)
+    client = TestClient(create_app(settings))
+    for origin in (
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:3001",
+        "http://127.0.0.1:3001",
+    ):
+        resp = client.options(
+            "/api/v1/health",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.headers.get("access-control-allow-origin") == origin

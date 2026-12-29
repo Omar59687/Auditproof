@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel
@@ -18,6 +20,11 @@ from auditproof.llm_client import LLMClient
 from auditproof.retrieval.hybrid import HybridRetriever, LocalVectorIndex
 from auditproof.retrieval.reranker import make_flashrank_reranker
 from auditproof.storage import AuditStore
+
+logger = logging.getLogger(__name__)
+
+_EMBED_BATCH_SIZE = 32
+_EMBED_MAX_CHARS = 2500
 
 
 class HealthResponse(BaseModel):
@@ -33,6 +40,10 @@ def _infer_provider(base_url: str) -> str:
         return "ollama"
     if "1234" in lower or "lmstudio" in lower:
         return "lmstudio"
+    if "groq.com" in lower:
+        return "groq"
+    if "generativelanguage.googleapis.com" in lower:
+        return "gemini"
     if "openai.com" in lower:
         return "openai"
     return "openai-compatible"
@@ -79,13 +90,32 @@ def create_app(
     )
 
     def _safe_embed(texts: list[str]) -> list[list[float]] | None:
-        try:
-            return client.embed(texts)
-        except Exception:
-            return None
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), _EMBED_BATCH_SIZE):
+            batch = [t[:_EMBED_MAX_CHARS] for t in texts[start : start + _EMBED_BATCH_SIZE]]
+            try:
+                batch_vectors = client.embed(batch)
+            except Exception as exc:
+                logger.warning(
+                    "Embedding batch starting at index %d (size=%d) failed: %s",
+                    start,
+                    len(batch),
+                    exc,
+                )
+                return None
+            if not batch_vectors or len(batch_vectors) != len(batch):
+                logger.warning(
+                    "Embedding batch starting at index %d returned %d vectors for %d texts.",
+                    start,
+                    len(batch_vectors) if batch_vectors is not None else 0,
+                    len(batch),
+                )
+                return None
+            vectors.extend(batch_vectors)
+        return vectors
 
     def _embed_one(text: str) -> list[float]:
-        vecs = client.embed([text])
+        vecs = client.embed([text[:_EMBED_MAX_CHARS]])
         return vecs[0] if vecs else []
 
     active_rerank_fn = (
@@ -127,7 +157,7 @@ def create_app(
             return list(result["chunks"])
         except Exception:
             # Graceful fallback to lexical BM25 + TOC when embedding service is unreachable
-            fallback = HybridRetriever(store=store)
+            fallback = HybridRetriever(store=store, rerank_fn=active_rerank_fn)
             return list(
                 fallback.retrieve(
                     query,
@@ -148,7 +178,12 @@ def create_app(
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+        allow_origins=[
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:3001",
+            "http://127.0.0.1:3001",
+        ],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -183,65 +218,68 @@ def create_app(
         pdf_path = (raw_root / f"{doc_id}.pdf").resolve()
         if not pdf_path.is_relative_to(raw_root):
             raise HTTPException(status_code=400, detail="Invalid document filename.")
-        pdf_path.write_bytes(raw_bytes)
+        def _ingest_sync() -> dict[str, Any]:
+            pdf_path.write_bytes(raw_bytes)
 
-        parsed = parse_pdf(
-            pdf_path,
-            doc_id=doc_id,
-            company=resolved_company,
-            fiscal_year=resolved_year,
-            doc_type=doc_type,
-            cache_dir=cfg.parsed_dir,
-            ocr_fn=resolved_ocr_fn,
-            chart_vlm_fn=resolved_chart_vlm_fn,
-        )
+            parsed = parse_pdf(
+                pdf_path,
+                doc_id=doc_id,
+                company=resolved_company,
+                fiscal_year=resolved_year,
+                doc_type=doc_type,
+                cache_dir=cfg.parsed_dir,
+                ocr_fn=resolved_ocr_fn,
+                chart_vlm_fn=resolved_chart_vlm_fn,
+            )
 
-        # Read real page dimensions for UI bbox overlay scaling
-        page_dims: dict[str, list[float]] = {}
-        try:
-            import pymupdf
+            # Read real page dimensions for UI bbox overlay scaling
+            page_dims: dict[str, list[float]] = {}
+            try:
+                import pymupdf
 
-            with pymupdf.open(pdf_path) as pdf_doc:
-                for idx, p in enumerate(pdf_doc, start=1):
-                    page_dims[str(idx)] = [float(p.rect.width), float(p.rect.height)]
-        except Exception:
-            pass
+                with pymupdf.open(pdf_path) as pdf_doc:
+                    for idx, p in enumerate(pdf_doc, start=1):
+                        page_dims[str(idx)] = [float(p.rect.width), float(p.rect.height)]
+            except Exception:
+                pass
 
-        store.upsert_document(
-            doc={
+            store.upsert_document(
+                doc={
+                    "doc_id": parsed.doc_id,
+                    "filename": filename,
+                    "company": parsed.company,
+                    "fiscal_year": parsed.fiscal_year,
+                    "doc_type": parsed.doc_type,
+                    "page_count": parsed.page_count,
+                    "page_dims": page_dims,
+                },
+                toc_nodes=[n.model_dump() for n in parsed.toc_nodes],
+                chunks=[c.model_dump() for c in parsed.chunks],
+                tables=[t.model_dump() for t in parsed.tables],
+            )
+
+            # Best-effort local embeddings (nomic-embed-text); BM25 + TOC still work if offline
+            if parsed.chunks:
+                texts = [c.content for c in parsed.chunks]
+                vectors = _safe_embed(texts)
+                if vectors and len(vectors) == len(parsed.chunks):
+                    vector_index.delete_document(parsed.doc_id)
+                    vector_index.upsert_embeddings(
+                        parsed.doc_id,
+                        [(c.chunk_id, v) for c, v in zip(parsed.chunks, vectors)],
+                    )
+
+            return {
                 "doc_id": parsed.doc_id,
                 "filename": filename,
                 "company": parsed.company,
                 "fiscal_year": parsed.fiscal_year,
                 "doc_type": parsed.doc_type,
                 "page_count": parsed.page_count,
-                "page_dims": page_dims,
-            },
-            toc_nodes=[n.model_dump() for n in parsed.toc_nodes],
-            chunks=[c.model_dump() for c in parsed.chunks],
-            tables=[t.model_dump() for t in parsed.tables],
-        )
+                "stats": parsed.stats.model_dump(),
+            }
 
-        # Best-effort local embeddings (nomic-embed-text); BM25 + TOC still work if offline
-        if parsed.chunks:
-            texts = [c.content for c in parsed.chunks]
-            vectors = _safe_embed(texts)
-            if vectors and len(vectors) == len(parsed.chunks):
-                vector_index.delete_document(parsed.doc_id)
-                vector_index.upsert_embeddings(
-                    parsed.doc_id,
-                    [(c.chunk_id, v) for c, v in zip(parsed.chunks, vectors)],
-                )
-
-        return {
-            "doc_id": parsed.doc_id,
-            "filename": filename,
-            "company": parsed.company,
-            "fiscal_year": parsed.fiscal_year,
-            "doc_type": parsed.doc_type,
-            "page_count": parsed.page_count,
-            "stats": parsed.stats.model_dump(),
-        }
+        return await run_in_threadpool(_ingest_sync)
 
     @app.get("/api/v1/documents")
     def list_documents(
@@ -265,6 +303,7 @@ def create_app(
             path=pdf_path,
             media_type="application/pdf",
             filename=doc["filename"],
+            content_disposition_type="inline",
         )
 
     @app.get("/api/v1/documents/{doc_id}/pages/{page}")

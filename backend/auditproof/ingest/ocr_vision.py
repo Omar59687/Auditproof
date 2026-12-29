@@ -37,13 +37,38 @@ def make_rapidocr_fn() -> OcrFn:
     return _ocr_page
 
 
+def _is_unavailable_vision_error(exc: Exception) -> bool:
+    """Return True when the vision model or endpoint is unavailable for the rest of the run."""
+    if getattr(exc, "status_code", None) in {401, 403, 404}:
+        return True
+    if type(exc).__name__ in {
+        "NotFoundError",
+        "APIConnectionError",
+        "AuthenticationError",
+        "PermissionDeniedError",
+    }:
+        return True
+    msg = str(exc).lower()
+    return any(
+        token in msg
+        for token in (
+            "connection refused",
+            "not found",
+            "model",
+            "connecterror",
+            "failed to establish",
+        )
+    )
+
+
 def make_vision_vlm_fn(settings: Settings, client: Any | None = None) -> ChartVlmFn:
     """Return a lazy-initialized Vision VLM callback matching ``ChartVlmFn``."""
     active_client: Any | None = client
+    circuit_open = False
 
     def _describe_chart(page_num: int, png_bytes: bytes, label: str) -> str:
-        nonlocal active_client
-        if not png_bytes:
+        nonlocal active_client, circuit_open
+        if not png_bytes or circuit_open:
             return ""
         try:
             if active_client is None:
@@ -79,6 +104,14 @@ def make_vision_vlm_fn(settings: Settings, client: Any | None = None) -> ChartVl
             content = response.choices[0].message.content
             return str(content).strip() if content else ""
         except Exception as exc:
+            if _is_unavailable_vision_error(exc):
+                circuit_open = True
+                logger.warning(
+                    "Vision model '%s' unavailable (%s); disabling chart VLM for remaining images.",
+                    settings.vision_model,
+                    exc,
+                )
+                return ""
             logger.warning(
                 "Vision VLM call failed for %s on page %d (%s); returning empty description.",
                 label,
