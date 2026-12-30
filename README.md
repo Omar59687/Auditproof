@@ -5,7 +5,7 @@
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/release/python-3120/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![SQLite FTS5](https://img.shields.io/badge/SQLite-FTS5-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/fts5.html)
-[![Tests](https://img.shields.io/badge/Tests-760%2B%20Passing-2EA44F)](#3-run-the-test-suites)
+[![Tests](https://img.shields.io/badge/Tests-771%20Passing-2EA44F)](#3-run-the-test-suites)
 [![Blind Hallucination](https://img.shields.io/badge/Blind%20Hallucination-0.0%25-16A34A)](#verified-financebench-evaluation-results)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B)](LICENSE)
 
@@ -106,6 +106,17 @@ All evaluations use real public SEC 10-K filings and questions from [FinanceBenc
 
 **Failure Mode Breakdown (`S1` → `S4`):** `retrieval_miss` `2 → 0`, `math_error` `1 → 0`, `reasoning_error` `2 → 0`, `false_abstention` `2 → 1`, `table_parse` `0 → 0`.
 
+### Table C: Local-First Held-Out 30 Benchmark (Consumer GPU)
+
+**Hardware & Stack:** RTX 5060 (8 GB VRAM), `qwen3:8b` (`ctx=8192`) + `nomic-embed-text` + FlashRank (`ms-marco-MiniLM-L-12-v2`).  
+**Dataset:** 30-question Held-Out Split (**20 answerable / 10 unanswerable**), [`evals/results_heldout_30/ablation_report.md`](evals/results_heldout_30/ablation_report.md).
+
+| Stage | Questions (Ans / Unans) | Accuracy % | Hallucination % | Recall@5 % | True Abstention % | False Abstention % | p50 (ms) | p95 (ms) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `S4_FullAuditProof` | 30 (20 / 10) | **55.00%** | **0.00%** | **95.00%** | **100.00%** | **25.00%** | 12,694 | 27,268 |
+
+**Failure Mode Breakdown (`S4_FullAuditProof`):** `table_parse` `0`, `retrieval_miss` `1`, `math_error` `2`, `reasoning_error` `1`, `false_abstention` `5`.
+
 *North-star benchmark targets ([`docs/EVAL_PLAN.md`](docs/EVAL_PLAN.md)): Accuracy ≥ 90%, Hallucination < 2%, True Abstention ≥ 95%, False Abstention < 5%.*
 
 ---
@@ -178,7 +189,7 @@ LLM_MODEL=openai/gpt-oss-20b
 ### 3. Run the Test Suites
 
 ```bash
-# Backend unit, security, verifier & API E2E tests (pytest — 620+ tests)
+# Backend unit, security, verifier & API E2E tests (pytest — 620 tests)
 cd backend
 uv run pytest
 
@@ -186,7 +197,7 @@ uv run pytest
 cd backend
 uv run pytest ../evals/tests
 
-# Auditor Web UI unit & integration tests (Vitest — 91+ tests across 10 files)
+# Auditor Web UI unit & integration tests (Vitest — 92 tests across 10 files)
 cd web
 pnpm test
 

@@ -1,2 +1,2 @@
 stage_name,total_questions,answerable_count,unanswerable_count,answered_count,accuracy_pct,hallucination_rate_pct,true_abstention_rate_pct,false_abstention_rate_pct,retrieval_recall_at_5_pct,p50_latency_ms,p95_latency_ms,table_parse,retrieval_miss,math_error,reasoning_error,false_abstention
-S4_FullAuditProof,30,20,10,19,35.00,21.05,60.00,25.00,90.00,15869.17,36119.65,0,1,2,9,5
+S4_FullAuditProof,30,20,10,15,55.00,0.00,100.00,25.00,95.00,12693.53,27267.84,0,1,2,1,5
