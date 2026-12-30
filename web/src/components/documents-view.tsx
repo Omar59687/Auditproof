@@ -1,635 +1,652 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  AlertCircle,
-  ArrowUpRight,
-  CheckCircle2,
-  FileText,
-  Files,
-  Plus,
-  Search,
-  Upload,
-  X,
-} from "lucide-react";
+  IconCircleCheckFilled,
+  IconDotsVertical,
+  IconFileText,
+  IconLayoutGrid,
+  IconList,
+  IconPlus,
+  IconSearch,
+  IconSparkles,
+  IconTrash,
+  IconUpload,
+} from "@tabler/icons-react";
+import type { Citation, DocType, DocumentRecord } from "@/lib/api-types";
 import type {
-  DocType,
-  DocumentRecord,
-  IngestResponse,
-} from "@/lib/api-types";
+  CompanyWorkspace,
+  DocumentDisplayOverride,
+  WorkspaceTocNode,
+} from "@/lib/workspace-types";
+import { PdfCoverPreview } from "./pdf-cover-preview";
+import { PdfReaderView } from "./pdf-reader-view";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { cn } from "@/lib/utils";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { toast } from "sonner";
+
+type DocumentSortOption = "newest" | "name" | "year" | "pages";
 
 export interface DocumentsViewProps {
+  workspace: CompanyWorkspace | null;
+  allWorkspaces: CompanyWorkspace[];
   documents: DocumentRecord[];
-  backendOnline: boolean;
-  documentsError: string | null;
-  isUploading: boolean;
-  lastIngest: IngestResponse | null;
-  uploadError: string | null;
-  onDismissUploadFeedback: () => void;
-  onIngestFile: (input: {
-    file: File;
-    company?: string;
-    fiscal_year?: number;
-    doc_type: DocType;
-  }) => Promise<boolean>;
+  docOverrides: Record<string, DocumentDisplayOverride>;
+  tocNodes: WorkspaceTocNode[];
+  initialInspectDocId?: string | null;
+  initialPage?: number;
+  backendOnline?: boolean;
+  apiBaseUrl?: string;
+  onOpenUpload: () => void;
+  onUpdateDocumentOverride: (docId: string, patch: DocumentDisplayOverride) => void;
+  onDeleteDocument: (docId: string) => void;
+  onInspectCitation: (citation: Citation, runId?: string) => void;
   onAuditDocument: (doc: DocumentRecord) => void;
+  onAskAboutDocument?: (doc: DocumentRecord) => void;
+  onViewPdf?: (doc: DocumentRecord) => void;
+  onDropPdfFile?: (file: File) => void;
+  onCloseInspector?: () => void;
 }
 
-type DocFilterTab = "all" | "10-K" | "10-Q" | "audit_report";
-
-const FILTER_TABS: Array<{ id: DocFilterTab; label: string }> = [
-  { id: "all", label: "All" },
-  { id: "10-K", label: "10-K" },
-  { id: "10-Q", label: "10-Q" },
-  { id: "audit_report", label: "Audit reports" },
-];
-
-const DOC_TYPE_OPTIONS: Array<{ value: DocType; label: string }> = [
-  { value: "10-K", label: "10-K" },
-  { value: "10-Q", label: "10-Q" },
-  { value: "audit_report", label: "Audit report" },
-  { value: "other", label: "Other" },
-];
-
-function isPdfFile(file: File): boolean {
-  return (
-    file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
-  );
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+function formatCategoryLabel(docType: DocType): string {
+  switch (docType) {
+    case "10-K":
+      return "Annual (10-K)";
+    case "10-Q":
+      return "Quarterly (10-Q)";
+    case "audit_report":
+      return "Audit Report";
+    case "other":
+      return "PDF Document";
+  }
 }
 
 export function DocumentsView({
+  workspace,
+  allWorkspaces,
   documents,
-  backendOnline,
-  documentsError,
-  isUploading,
-  lastIngest,
-  uploadError,
-  onDismissUploadFeedback,
-  onIngestFile,
+  docOverrides,
+  tocNodes,
+  initialInspectDocId = null,
+  initialPage,
+  backendOnline = false,
+  apiBaseUrl,
+  onOpenUpload,
+  onUpdateDocumentOverride,
+  onDeleteDocument,
+  onInspectCitation,
   onAuditDocument,
+  onAskAboutDocument,
+  onViewPdf: _onViewPdf,
+  onDropPdfFile,
+  onCloseInspector,
 }: DocumentsViewProps) {
-  const [activeTab, setActiveTab] = useState<DocFilterTab>("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
+  const [typeFilter, setTypeFilter] = useState<"all" | DocType>("all");
+  const [sortBy, setSortBy] = useState<DocumentSortOption>("newest");
+  const [search, setSearch] = useState("");
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [inspectDocId, setInspectDocId] = useState<string | null>(
+    initialInspectDocId,
+  );
 
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [company, setCompany] = useState("");
-  const [fiscalYear, setFiscalYear] = useState("");
-  const [docType, setDocType] = useState<DocType>("10-K");
-  const [isDragging, setIsDragging] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
+  useEffect(() => {
+    setInspectDocId(initialInspectDocId);
+  }, [initialInspectDocId]);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const inspectedDoc = useMemo(
+    () => documents.find((d) => d.doc_id === inspectDocId) ?? null,
+    [documents, inspectDocId],
+  );
 
-  const filteredDocuments = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return documents.filter((doc) => {
-      if (activeTab !== "all" && doc.doc_type !== activeTab) {
-        return false;
-      }
+  useEffect(() => {
+    if (inspectDocId && !inspectedDoc) setInspectDocId(null);
+  }, [inspectDocId, inspectedDoc]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const matches = documents.filter((doc) => {
+      const ov = docOverrides[doc.doc_id];
+      const effectiveType = ov?.docType ?? doc.doc_type;
+      const effectiveName = ov?.displayName || doc.display_name || doc.filename;
+      if (typeFilter !== "all" && effectiveType !== typeFilter) return false;
       if (!q) return true;
       return (
+        effectiveName.toLowerCase().includes(q) ||
         doc.filename.toLowerCase().includes(q) ||
         doc.company.toLowerCase().includes(q) ||
-        doc.doc_type.toLowerCase().includes(q) ||
-        String(doc.fiscal_year).includes(q) ||
-        `fy${doc.fiscal_year}`.includes(q)
+        String(ov?.fiscalYear ?? doc.fiscal_year).includes(q)
       );
     });
-  }, [documents, activeTab, searchQuery]);
-
-  const handleToggleDrawer = () => {
-    setDrawerOpen((prev) => !prev);
-    setLocalError(null);
-  };
-
-  const handleCloseDrawer = () => {
-    setDrawerOpen(false);
-    setLocalError(null);
-    onDismissUploadFeedback();
-  };
-
-  const handlePickedFile = (file: File | null | undefined) => {
-    setLocalError(null);
-    if (!file) return;
-    if (!isPdfFile(file)) {
-      setLocalError("Only .pdf files can be ingested.");
-      return;
-    }
-    setSelectedFile(file);
-  };
-
-  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setIsDragging(false);
-    const file = event.dataTransfer.files?.[0];
-    handlePickedFile(file);
-  };
-
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setLocalError(null);
-
-    if (!selectedFile) {
-      setLocalError("Select a PDF file before uploading.");
-      return;
-    }
-
-    const trimmedYear = fiscalYear.trim();
-    let parsedYear: number | undefined;
-    if (trimmedYear.length > 0) {
-      const value = Number(trimmedYear);
-      if (!Number.isInteger(value) || value < 1900 || value > 2100) {
-        setLocalError("Fiscal year must be a valid 4-digit year.");
-        return;
+    return [...matches].sort((a, b) => {
+      if (sortBy === "newest") {
+        const timeA = a.ingested_at ? Date.parse(a.ingested_at) : 0;
+        const timeB = b.ingested_at ? Date.parse(b.ingested_at) : 0;
+        return (
+          (Number.isFinite(timeB) ? timeB : 0) -
+          (Number.isFinite(timeA) ? timeA : 0)
+        );
       }
-      parsedYear = value;
-    }
-
-    const trimmedCompany = company.trim();
-
-    const succeeded = await onIngestFile({
-      file: selectedFile,
-      company: trimmedCompany.length > 0 ? trimmedCompany : undefined,
-      fiscal_year: parsedYear,
-      doc_type: docType,
+      if (sortBy === "name") {
+        const nameA =
+          docOverrides[a.doc_id]?.displayName || a.display_name || a.filename;
+        const nameB =
+          docOverrides[b.doc_id]?.displayName || b.display_name || b.filename;
+        return nameA.localeCompare(nameB, undefined, { sensitivity: "base" });
+      }
+      if (sortBy === "year") {
+        const yearA = docOverrides[a.doc_id]?.fiscalYear ?? a.fiscal_year;
+        const yearB = docOverrides[b.doc_id]?.fiscalYear ?? b.fiscal_year;
+        return (yearB > 0 ? yearB : -1) - (yearA > 0 ? yearA : -1);
+      }
+      return b.page_count - a.page_count;
     });
+  }, [documents, docOverrides, typeFilter, search, sortBy]);
 
-    // Keep user inputs intact on failure so they can retry cleanly
-    if (succeeded) {
-      setSelectedFile(null);
-      setCompany("");
-      setFiscalYear("");
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
-    }
-  };
+  const emptyFilteredMessage =
+    documents.length === 0
+      ? "No PDFs uploaded in this workspace yet. Click Upload PDF to add your first document."
+      : search.trim()
+        ? `No documents match "${search.trim()}".`
+        : "No documents in this category.";
 
-  const hasFilters = activeTab !== "all" || searchQuery.trim().length > 0;
-  const displayedError = localError ?? uploadError;
+  const docToc = useMemo(() => {
+    if (!inspectedDoc) return [];
+    return tocNodes.filter((n) => n.docId === inspectedDoc.doc_id);
+  }, [inspectedDoc, tocNodes]);
+
+  if (inspectedDoc) {
+    return (
+      <PdfReaderView
+        doc={inspectedDoc}
+        override={docOverrides[inspectedDoc.doc_id]}
+        workspace={workspace}
+        allWorkspaces={allWorkspaces}
+        tocNodes={docToc}
+        initialPage={initialPage}
+        backendOnline={backendOnline}
+        apiBaseUrl={apiBaseUrl}
+        onBack={() => {
+          setInspectDocId(null);
+          onCloseInspector?.();
+        }}
+        onUpdateDocumentOverride={onUpdateDocumentOverride}
+        onDeleteDocument={(docId) => {
+          onDeleteDocument(docId);
+        }}
+        onInspectCitation={onInspectCitation}
+        onAuditDocument={onAuditDocument}
+        onAskAboutDocument={onAskAboutDocument}
+      />
+    );
+  }
 
   return (
-    <div className="linear-panel-reveal flex h-full min-h-0 flex-col">
-      {/* Top 43px header */}
-      <header className="flex h-[var(--header-height)] shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-6">
-        <div className="flex min-w-0 items-center gap-2">
-          <h1 className="m-0 text-[13px] font-medium text-[var(--text-primary)]">
-            Documents / PDFs
-          </h1>
-          <span className="tabular-nums text-[12px] text-[var(--text-muted)]">
-            {documents.length}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleToggleDrawer}
-          aria-expanded={drawerOpen}
-          className="linear-transition inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[var(--accent-primary)] px-3 text-[12px] font-medium text-white hover:bg-[var(--accent-hover)]"
-        >
-          <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
-          <span>Upload PDF</span>
-        </button>
-      </header>
-
-      {/* Sub-toolbar: segmented filter tabs + quiet search */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-6 py-2.5">
-        <nav
-          aria-label="Filter documents by type"
-          className="flex flex-wrap items-center gap-1"
-        >
-          {FILTER_TABS.map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => setActiveTab(tab.id)}
-                className={`linear-transition h-[26px] cursor-pointer rounded-[6px] px-2.5 text-[12px] font-medium ${
-                  isActive
-                    ? "bg-[var(--bg-active-row)] text-[var(--text-primary)]"
-                    : "text-[var(--text-muted)] hover:bg-[var(--bg-elevated-hover)] hover:text-[var(--text-secondary)]"
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="relative flex w-full max-w-[240px] items-center">
-          <Search
-            className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--text-muted)]"
-            strokeWidth={1.75}
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Filter filings..."
-            aria-label="Filter filings"
-            className="linear-transition h-[28px] w-full rounded-[6px] border border-transparent bg-[var(--bg-elevated)] pl-8 pr-7 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] hover:border-[var(--border-subtle)] focus:border-[var(--border-solid)] focus:bg-[var(--bg-card)] focus:outline-none"
-          />
-          {searchQuery.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              aria-label="Clear filter"
-              className="linear-transition absolute right-1.5 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
-            >
-              <X className="h-3 w-3" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Dismissible Documents Fetch Error */}
-      {documentsError && (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-6 lg:px-8 lg:py-8">
+      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-6">
+        {/* Clean Human-Friendly Dropzone Strip */}
         <div
-          role="alert"
-          className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--semantic-red-surface)] px-6 py-2.5 text-[12px] text-[var(--semantic-red-ink)]"
+          onClick={onOpenUpload}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onOpenUpload();
+            }
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.dataTransfer.types.includes("Files")) {
+              e.dataTransfer.dropEffect = "copy";
+              setIsDragOver(true);
+            }
+          }}
+          onDragLeave={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setIsDragOver(false);
+            }
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDragOver(false);
+            const files = Array.from(e.dataTransfer.files ?? []);
+            const pdfFile = files.find(
+              (file) =>
+                file.type === "application/pdf" ||
+                file.name.toLowerCase().endsWith(".pdf"),
+            );
+            if (pdfFile) {
+              onDropPdfFile?.(pdfFile);
+            } else if (files.length > 0) {
+              toast.error("Only PDF (.pdf) files are supported.");
+            }
+          }}
+          className={cn(
+            "flex cursor-pointer flex-wrap items-center justify-between gap-4 rounded-xl border border-dashed px-6 py-5 transition-colors",
+            isDragOver
+              ? "border-emerald-400/70 bg-emerald-500/10 ring-1 ring-emerald-400/30"
+              : "border-border bg-card/50 hover:border-foreground/25 hover:bg-card",
+          )}
         >
-          <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Could not refresh indexed documents: {documentsError}</span>
-        </div>
-      )}
-
-      {/* Inline upload / ingest drawer — controlled strictly by drawerOpen */}
-      {drawerOpen && (
-        <section
-          aria-label="Upload and ingest PDF"
-          className="shrink-0 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-6 py-4"
-        >
-          <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 className="m-0 text-[13px] font-medium text-[var(--text-primary)]">
-                  Ingest PDF filing
-                </h2>
-                <p className="m-0 mt-0.5 text-[12px] text-[var(--text-muted)]">
-                  Upload a financial PDF to index text, tables, OCR pages, and
-                  chart crops locally.
-                  {!backendOnline && (
-                    <span className="ml-1.5 text-[var(--semantic-amber-soft)]">
-                      Local backend on port 8000 is offline — start FastAPI before ingesting.
-                    </span>
-                  )}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseDrawer}
-                aria-label="Hide upload panel"
-                className="linear-transition inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
+          <div className="flex items-center gap-4">
+            <div className="flex size-10 items-center justify-center rounded-xl border border-border bg-background">
+              <IconUpload className="size-5 text-foreground" stroke={1.75} />
             </div>
-
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(200px,1.5fr)_minmax(130px,1fr)_110px_130px_auto] lg:items-end">
-              {/* File drop / picker */}
-              <div
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  setIsDragging(true);
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={handleDrop}
-                onClick={() => fileInputRef.current?.click()}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    fileInputRef.current?.click();
-                  }
-                }}
-                aria-label="Select or drop a PDF file"
-                className={`linear-transition flex h-[34px] cursor-pointer items-center gap-2 rounded-[6px] border border-dashed px-3 text-[12px] ${
-                  isDragging
-                    ? "border-[var(--accent-primary)] bg-[var(--accent-surface)] text-[var(--text-primary)]"
-                    : "border-[var(--border-solid-hover)] bg-[var(--bg-base)] text-[var(--text-muted)] hover:border-[var(--text-secondary)] hover:text-[var(--text-secondary)]"
-                }`}
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  className="hidden"
-                  onChange={(event) =>
-                    handlePickedFile(event.target.files?.[0])
-                  }
-                />
-                <Upload
-                  className="h-3.5 w-3.5 shrink-0 text-[var(--icon-accent-indigo)]"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 flex-1 truncate">
-                  {selectedFile
-                    ? `${selectedFile.name} (${formatFileSize(selectedFile.size)})`
-                    : "Click or drop .pdf filing"}
-                </span>
-                {selectedFile && (
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setSelectedFile(null);
-                      if (fileInputRef.current) {
-                        fileInputRef.current.value = "";
-                      }
-                    }}
-                    aria-label="Remove selected file"
-                    className="linear-transition inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  >
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-
-              {/* Optional company */}
-              <label className="flex flex-col gap-1">
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Company (optional)
-                </span>
-                <input
-                  type="text"
-                  value={company}
-                  onChange={(event) => setCompany(event.target.value)}
-                  placeholder="Auto-detect"
-                  className="linear-transition h-[34px] rounded-[6px] border border-[var(--border-solid)] bg-[var(--bg-base)] px-2.5 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] hover:border-[var(--border-solid-hover)] focus:border-[var(--accent-focus)] focus:outline-none"
-                />
-              </label>
-
-              {/* Optional fiscal year */}
-              <label className="flex flex-col gap-1">
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Fiscal year
-                </span>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={1900}
-                  max={2100}
-                  value={fiscalYear}
-                  onChange={(event) => setFiscalYear(event.target.value)}
-                  placeholder="Auto"
-                  className="linear-transition tabular-nums h-[34px] rounded-[6px] border border-[var(--border-solid)] bg-[var(--bg-base)] px-2.5 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] hover:border-[var(--border-solid-hover)] focus:border-[var(--accent-focus)] focus:outline-none"
-                />
-              </label>
-
-              {/* Doc type select */}
-              <label className="flex flex-col gap-1">
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Document type
-                </span>
-                <select
-                  value={docType}
-                  onChange={(event) =>
-                    setDocType(event.target.value as DocType)
-                  }
-                  className="linear-transition h-[34px] rounded-[6px] border border-[var(--border-solid)] bg-[var(--bg-base)] px-2.5 text-[12px] text-[var(--text-primary)] hover:border-[var(--border-solid-hover)] focus:border-[var(--accent-focus)] focus:outline-none"
-                >
-                  {DOC_TYPE_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {/* Submit */}
-              <button
-                type="submit"
-                disabled={isUploading || !selectedFile}
-                className="linear-transition inline-flex h-[34px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] bg-[var(--accent-primary)] px-3.5 text-[12px] font-medium text-white hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                {isUploading ? "Ingesting..." : "Ingest PDF"}
-              </button>
-            </div>
-
-            {displayedError && (
-              <div
-                role="alert"
-                className="flex items-center justify-between gap-2 rounded-[6px] border border-[rgba(243,78,82,0.28)] bg-[var(--semantic-red-surface)] px-3 py-2 text-[12px] text-[var(--semantic-red-ink)]"
-              >
-                <span className="flex items-center gap-2">
-                  <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{displayedError}</span>
-                </span>
-                <button
-                  type="button"
-                  aria-label="Dismiss error"
-                  onClick={() => {
-                    setLocalError(null);
-                    onDismissUploadFeedback();
-                  }}
-                  className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-white/10"
-                >
-                  <X className="h-3 w-3" aria-hidden="true" />
-                </button>
-              </div>
-            )}
-
-            {lastIngest && (
-              <div
-                role="status"
-                className="flex flex-col gap-2 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--bg-base)] px-3 py-2.5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
-                      <CheckCircle2
-                        className="h-3.5 w-3.5 text-[var(--semantic-green-ink)]"
-                        aria-hidden="true"
-                      />
-                      <span>Indexed {lastIngest.filename}</span>
-                    </span>
-                    <span className="text-[var(--text-muted)]">
-                      {lastIngest.company} · FY{lastIngest.fiscal_year} ·{" "}
-                      {lastIngest.page_count}{" "}
-                      {lastIngest.page_count === 1 ? "page" : "pages"}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Dismiss ingestion summary"
-                    onClick={onDismissUploadFeedback}
-                    className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
-                  >
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </div>
-
-                <dl className="m-0 flex flex-wrap gap-x-5 gap-y-1.5 text-[12px]">
-                  <div className="flex items-center gap-1.5">
-                    <dt className="text-[var(--text-muted)]">Text chunks</dt>
-                    <dd className="m-0 tabular-nums text-[var(--text-secondary)]">
-                      {lastIngest.stats.text_chunks}
-                    </dd>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <dt className="text-[var(--text-muted)]">Tables</dt>
-                    <dd className="m-0 tabular-nums text-[var(--text-secondary)]">
-                      {lastIngest.stats.tables_extracted}
-                    </dd>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <dt className="text-[var(--text-muted)]">OCR pages</dt>
-                    <dd className="m-0 tabular-nums text-[var(--text-secondary)]">
-                      {lastIngest.stats.ocr_pages}
-                    </dd>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <dt className="text-[var(--text-muted)]">Chart crops</dt>
-                    <dd className="m-0 tabular-nums text-[var(--text-secondary)]">
-                      {lastIngest.stats.chart_vlm_crops}
-                    </dd>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <dt className="text-[var(--text-muted)]">TOC nodes</dt>
-                    <dd className="m-0 tabular-nums text-[var(--text-secondary)]">
-                      {lastIngest.stats.toc_nodes}
-                    </dd>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <dt className="text-[var(--text-muted)]">Ingest time</dt>
-                    <dd className="m-0 tabular-nums text-[var(--text-secondary)]">
-                      {lastIngest.stats.ingest_ms} ms
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-            )}
-          </form>
-        </section>
-      )}
-
-      {/* Responsive Flat Linear Document List (zero forced horizontal scroll below lg) */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {filteredDocuments.length === 0 ? (
-          <div className="flex h-full min-h-[280px] flex-col items-center justify-center px-6 py-12 text-center">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-muted)]">
-              <Files className="h-6 w-6" strokeWidth={1.35} aria-hidden="true" />
-            </div>
-            <h2 className="m-0 text-[13px] font-medium text-[var(--text-primary)]">
-              {documents.length === 0
-                ? "No indexed filings"
-                : "No matching filings"}
-            </h2>
-            <p className="m-0 mt-1.5 max-w-[340px] text-[12px] leading-relaxed text-[var(--text-muted)]">
-              {documents.length === 0
-                ? "Upload a 10-K, 10-Q, or audit report PDF to start citing exact table figures and verifying calculations."
-                : "Try adjusting the document type tab or search query to see other indexed filings."}
-            </p>
-            <div className="mt-4">
-              {documents.length === 0 ? (
-                <button
-                  type="button"
-                  onClick={() => setDrawerOpen(true)}
-                  className="linear-transition inline-flex h-[28px] cursor-pointer items-center gap-1.5 rounded-full bg-[var(--accent-primary)] px-3.5 text-[12px] font-medium text-white hover:bg-[var(--accent-hover)]"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Upload PDF</span>
-                </button>
-              ) : hasFilters ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab("all");
-                    setSearchQuery("");
-                  }}
-                  className="linear-transition inline-flex h-[28px] cursor-pointer items-center rounded-[6px] border border-[var(--border-solid)] bg-[var(--bg-control)] px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
-                >
-                  Clear filters
-                </button>
-              ) : null}
+            <div className="flex flex-col gap-1">
+              <span className="text-sm font-medium text-foreground">
+                {isDragOver
+                  ? `Drop PDF to upload into ${workspace ? workspace.name : "this workspace"}`
+                  : `Upload PDFs into ${workspace ? workspace.name : "any workspace"}`}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                Drag and drop a PDF here, or click Upload PDF — indexed privately on your device.
+              </span>
             </div>
           </div>
-        ) : (
-          <div>
-            {/* Column header row — visible at lg+, WCAG AA muted ink */}
-            <div className="sticky top-0 z-10 hidden h-[34px] grid-cols-[minmax(200px,2.2fr)_88px_96px_80px_86px_118px] items-center gap-4 border-b border-[var(--border-hairline)] bg-[var(--bg-base)] px-6 text-[12px] font-normal text-[var(--text-muted)] lg:grid">
-              <span>Filing</span>
-              <span>Fiscal year</span>
-              <span>Type</span>
-              <span>Pages</span>
-              <span>Status</span>
-              <span className="text-right">Action</span>
+          <Button
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenUpload();
+            }}
+          >
+            <IconPlus className="size-4" stroke={2} />
+            Upload PDF
+          </Button>
+        </div>
+
+        {/* Filter Bar + Grid/Table View Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <Tabs
+            value={typeFilter}
+            onValueChange={(v) => setTypeFilter(v as "all" | DocType)}
+          >
+            <TabsList className="h-10 bg-muted p-1">
+              <TabsTrigger value="all" className="px-3.5 text-sm">
+                All ({documents.length})
+              </TabsTrigger>
+              <TabsTrigger value="10-K" className="px-3.5 text-sm">
+                Annual
+              </TabsTrigger>
+              <TabsTrigger value="10-Q" className="px-3.5 text-sm">
+                Quarterly
+              </TabsTrigger>
+              <TabsTrigger value="audit_report" className="px-3.5 text-sm">
+                Audit Reports
+              </TabsTrigger>
+              <TabsTrigger value="other" className="px-3.5 text-sm">
+                General PDFs
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative w-64">
+              <IconSearch
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                stroke={1.75}
+              />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Find documents..."
+                aria-label="Find filings"
+                className="h-9 bg-background pl-9 text-sm"
+              />
             </div>
 
-            {/* Rows */}
-            <ul className="m-0 list-none p-0">
-              {filteredDocuments.map((doc) => (
-                <li
-                  key={doc.doc_id}
-                  className="linear-transition flex min-h-[54px] items-center justify-between gap-4 border-b border-[var(--border-hairline)] px-6 py-2.5 hover:bg-[var(--bg-elevated-hover)] lg:grid lg:grid-cols-[minmax(200px,2.2fr)_88px_96px_80px_86px_118px]"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <FileText
-                      className="h-[15px] w-[15px] shrink-0 text-[var(--icon-accent-indigo)]"
-                      strokeWidth={1.75}
-                      aria-hidden="true"
-                    />
-                    <div className="min-w-0">
-                      <div className="truncate text-[13px] font-medium text-[var(--text-primary)]">
-                        {doc.filename}
-                      </div>
-                      <div className="truncate text-[12px] text-[var(--text-muted)]">
-                        {doc.company}
-                        <span className="lg:hidden">
-                          {" · "}FY{doc.fiscal_year} · {doc.doc_type} · {doc.page_count}p
-                        </span>
-                      </div>
+            <Select
+              value={sortBy}
+              onValueChange={(v) => setSortBy(v as DocumentSortOption)}
+            >
+              <SelectTrigger
+                aria-label="Sort documents"
+                className="h-9 w-[160px] bg-background text-sm"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="newest">Newest first</SelectItem>
+                  <SelectItem value="name">Name A–Z</SelectItem>
+                  <SelectItem value="year">Year newest first</SelectItem>
+                  <SelectItem value="pages">Most pages</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+
+            <div
+              role="group"
+              aria-label="Document layout"
+              className="flex h-9 items-center gap-0.5 rounded-lg border border-border bg-card p-0.5"
+            >
+              <button
+                type="button"
+                aria-label="Grid view"
+                aria-pressed={viewMode === "grid"}
+                onClick={() => setViewMode("grid")}
+                className={
+                  viewMode === "grid"
+                    ? "flex h-7 cursor-pointer items-center gap-1.5 rounded-md bg-muted px-2.5 text-xs font-medium text-foreground transition-colors"
+                    : "flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                }
+              >
+                <IconLayoutGrid className="size-3.5" stroke={1.8} />
+                <span>Grid</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Table view"
+                aria-pressed={viewMode === "table"}
+                onClick={() => setViewMode("table")}
+                className={
+                  viewMode === "table"
+                    ? "flex h-7 cursor-pointer items-center gap-1.5 rounded-md bg-muted px-2.5 text-xs font-medium text-foreground transition-colors"
+                    : "flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                }
+              >
+                <IconList className="size-3.5" stroke={1.8} />
+                <span>Table</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Option 2: Tall Portrait Seamless Dark-Fade PDF Card Grid (Default) */}
+        {viewMode === "grid" ? (
+          filtered.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-card/40 px-6 py-16 text-center text-sm text-muted-foreground">
+              {emptyFilteredMessage}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {filtered.map((doc) => {
+                const ov = docOverrides[doc.doc_id];
+                const displayName =
+                  ov?.displayName || doc.display_name || doc.filename;
+                const year = ov?.fiscalYear ?? doc.fiscal_year;
+                const docType = ov?.docType ?? doc.doc_type;
+
+                return (
+                  <article
+                    key={doc.doc_id}
+                    className="group relative flex flex-col overflow-hidden rounded-xl border border-border bg-card text-left transition-colors hover:border-foreground/25"
+                  >
+                    {/* Floating Top-Right Three-Dots Actions Menu (Sibling — no nested buttons) */}
+                    <div className="absolute top-2.5 right-2.5 z-10">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Filing actions for ${displayName}`}
+                            className="size-7 rounded-lg border border-white/15 bg-zinc-950/80 text-white backdrop-blur-md hover:bg-zinc-950 hover:text-white"
+                          >
+                            <IconDotsVertical className="size-4" stroke={1.85} />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-52">
+                          <DropdownMenuGroup>
+                            <DropdownMenuItem
+                              onClick={() => setInspectDocId(doc.doc_id)}
+                            >
+                              <IconFileText className="size-4" stroke={1.75} />
+                              Open PDF reader
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() =>
+                                onAskAboutDocument
+                                  ? onAskAboutDocument(doc)
+                                  : onAuditDocument(doc)
+                              }
+                            >
+                              <IconSparkles className="size-4" stroke={1.75} />
+                              Open in Audit Chat
+                            </DropdownMenuItem>
+                          </DropdownMenuGroup>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuGroup>
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onClick={() => {
+                                if (inspectDocId === doc.doc_id) {
+                                  setInspectDocId(null);
+                                }
+                                onDeleteDocument(doc.doc_id);
+                              }}
+                            >
+                              <IconTrash className="size-4" stroke={1.75} />
+                              Delete document
+                            </DropdownMenuItem>
+                          </DropdownMenuGroup>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
-                  </div>
 
-                  <span className="tabular-nums hidden text-[12px] text-[var(--text-secondary)] lg:inline">
-                    FY{doc.fiscal_year}
-                  </span>
-
-                  <span className="hidden truncate text-[12px] text-[var(--text-muted)] lg:inline">
-                    {doc.doc_type}
-                  </span>
-
-                  <span className="tabular-nums hidden text-[12px] text-[var(--text-secondary)] lg:inline">
-                    {doc.page_count} {doc.page_count === 1 ? "page" : "pages"}
-                  </span>
-
-                  <span className="hidden items-center gap-1.5 text-[12px] text-[var(--text-secondary)] lg:inline-flex">
-                    <span
-                      className="h-[6px] w-[6px] shrink-0 rounded-full bg-[var(--semantic-green-ink)]"
-                      aria-hidden="true"
-                    />
-                    <span>Indexed</span>
-                  </span>
-
-                  <div className="flex shrink-0 justify-end">
                     <button
                       type="button"
-                      onClick={() => onAuditDocument(doc)}
-                      className="linear-transition inline-flex h-[26px] cursor-pointer items-center gap-1 rounded-[6px] border border-[var(--border-solid)] bg-[var(--bg-control)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-solid-hover)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
+                      onClick={() => setInspectDocId(doc.doc_id)}
+                      className="flex w-full flex-1 cursor-pointer flex-col text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
-                      <span>Audit in chat</span>
-                      <ArrowUpRight
-                        className="h-3 w-3 text-[var(--text-muted)]"
-                        aria-hidden="true"
-                      />
+                      {/* Tall Portrait First-Page PDF Preview with Seamless Dark Fade */}
+                      <div className="relative aspect-[3/3.35] w-full overflow-hidden bg-muted/70">
+                        <PdfCoverPreview
+                          doc={doc}
+                          displayName={displayName}
+                          year={year}
+                          docType={docType}
+                          backendOnline={backendOnline}
+                          apiBaseUrl={apiBaseUrl}
+                        />
+
+                        {/* Seamless Fade Gradient melting Page 1 into card body */}
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.1)_52%,rgba(255,255,255,0.92)_94%,#ffffff_100%)] dark:bg-[linear-gradient(180deg,rgba(20,20,22,0.04)_0%,rgba(20,20,22,0.16)_52%,rgba(20,20,22,0.95)_95%,#141416_100%)]"
+                        />
+
+                        {/* Floating Top-Left Category Pill (tucked cleanly to avoid SEC cover title) */}
+                        <span className="pointer-events-none absolute top-2 left-2 rounded-full border border-white/15 bg-zinc-950/80 px-2 py-0.5 text-[10px] font-medium tracking-wide text-white/95 backdrop-blur-md">
+                          {formatCategoryLabel(docType)}
+                        </span>
+                      </div>
+
+                      {/* Details Underneath (Everything the Table Offers) */}
+                      <div className="flex w-full flex-col gap-3 px-4 pt-1 pb-4">
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span className="truncate text-sm font-semibold text-foreground">
+                            {displayName}
+                          </span>
+                          <span className="truncate text-xs text-muted-foreground">
+                            {doc.company}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                          <span className="tabular-nums font-mono">
+                            {year > 0 ? `${year} · ` : ""}
+                            {doc.page_count} pages
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                            <IconCircleCheckFilled className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                            Indexed
+                          </span>
+                        </div>
+                      </div>
                     </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                  </article>
+                );
+              })}
+            </div>
+          )
+        ) : (
+          /* Classic Table View (Gray Header + Pure Black Rows) */
+          <div className="overflow-hidden rounded-xl border border-border bg-background">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="pl-5">Document</TableHead>
+                  <TableHead>Category</TableHead>
+                  <TableHead>Year</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Pages</TableHead>
+                  <TableHead className="w-12 pr-4 text-right" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filtered.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={6}
+                      className="py-12 text-center text-sm text-muted-foreground"
+                    >
+                      {emptyFilteredMessage}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filtered.map((doc) => {
+                    const ov = docOverrides[doc.doc_id];
+                    const displayName =
+                      ov?.displayName || doc.display_name || doc.filename;
+                    const year = ov?.fiscalYear ?? doc.fiscal_year;
+                    const docType = ov?.docType ?? doc.doc_type;
+
+                    return (
+                      <TableRow
+                        key={doc.doc_id}
+                        onClick={() => setInspectDocId(doc.doc_id)}
+                        className="cursor-pointer"
+                      >
+                        <TableCell className="pl-5">
+                          <div className="flex items-center gap-3">
+                            <IconFileText
+                              className="size-4 shrink-0 text-muted-foreground"
+                              stroke={1.75}
+                            />
+                            <div className="flex min-w-0 flex-col">
+                              <span className="truncate text-sm font-medium text-foreground">
+                                {displayName}
+                              </span>
+                              <span className="truncate text-xs text-muted-foreground">
+                                {doc.company}
+                              </span>
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant="outline"
+                            className="rounded-md px-2 py-0.5 text-xs font-normal text-muted-foreground"
+                          >
+                            {formatCategoryLabel(docType)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="tabular-nums font-mono text-sm text-muted-foreground">
+                          {year > 0 ? year : "—"}
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant="outline"
+                            className="gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-normal text-foreground"
+                          >
+                            <IconCircleCheckFilled className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                            Indexed
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="tabular-nums text-right font-mono text-sm text-muted-foreground">
+                          {doc.page_count}
+                        </TableCell>
+                        <TableCell
+                          className="pr-4 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Filing actions for ${displayName}`}
+                              >
+                                <IconDotsVertical
+                                  className="size-4 text-muted-foreground"
+                                  stroke={1.75}
+                                />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-52">
+                              <DropdownMenuGroup>
+                                <DropdownMenuItem
+                                  onClick={() => setInspectDocId(doc.doc_id)}
+                                >
+                                  <IconFileText className="size-4" stroke={1.75} />
+                                  Open PDF reader
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    onAskAboutDocument
+                                      ? onAskAboutDocument(doc)
+                                      : onAuditDocument(doc)
+                                  }
+                                >
+                                  <IconSparkles className="size-4" stroke={1.75} />
+                                  Open in Audit Chat
+                                </DropdownMenuItem>
+                              </DropdownMenuGroup>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuGroup>
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onClick={() => {
+                                    if (inspectDocId === doc.doc_id) {
+                                      setInspectDocId(null);
+                                    }
+                                    onDeleteDocument(doc.doc_id);
+                                  }}
+                                >
+                                  <IconTrash className="size-4" stroke={1.75} />
+                                  Delete document
+                                </DropdownMenuItem>
+                              </DropdownMenuGroup>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
           </div>
         )}
       </div>

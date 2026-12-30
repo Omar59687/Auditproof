@@ -467,6 +467,167 @@ def test_verify_stage2_entailment_passes_think_false_by_default() -> None:
     assert call_kwargs["response_format"] == {"type": "json_object"}
 
 
+def test_list_models_timeout_uses_ipv4_loopback_for_localhost() -> None:
+    fake_scoped = MagicMock()
+    fake_scoped.models.list.return_value = SimpleNamespace(
+        data=[SimpleNamespace(id="qwen3:8b")]
+    )
+    fake_openai = MagicMock()
+    fake_openai.base_url = "http://localhost:11434/v1/"
+    fake_openai.with_options.return_value = fake_scoped
+
+    client = LLMClient(Settings(_env_file=None), client=fake_openai)
+    assert client.list_models(timeout=1.5) == ["qwen3:8b"]
+    fake_openai.with_options.assert_called_once_with(
+        timeout=1.5,
+        max_retries=0,
+        base_url="http://127.0.0.1:11434/v1/",
+    )
+
+
+@pytest.fixture
+def ollama_stream(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    stream = MagicMock()
+    monkeypatch.setattr("auditproof.llm_client.httpx.stream", stream)
+    monkeypatch.setattr(
+        "auditproof.llm_client.httpx.post",
+        MagicMock(side_effect=AssertionError("Expected a streaming request")),
+    )
+    return stream
+
+
+def test_ollama_default_client_uses_native_api_chat_for_num_ctx(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    ollama_stream: MagicMock,
+) -> None:
+    response = ollama_stream.return_value.__enter__.return_value
+    times = iter([0.0, 0.0, 110.0, 160.0, 170.0])
+    monkeypatch.setattr("auditproof.llm_client.time", SimpleNamespace(monotonic=lambda: next(times)))
+    response.iter_bytes.return_value = iter([
+        b'{"message":{"thinking":"private","content":"{\\"answer\\":"}}\n\n',
+        b'{"message":{"content":" \\"OK\\"}"},',
+        b'"done":true,"prompt_eval_count":200,"prompt_eval_duration":1000000000,'
+        b'"eval_count":30,"eval_duration":1000000000,"load_duration":750000000}\n',
+    ])
+    settings = Settings(_env_file=None, llm_num_ctx=8192, llm_timeout_seconds=120)
+    client = LLMClient(settings)
+    out = client.complete("Ping", system_prompt="Be concise.", json_mode=True)
+
+    assert out == '{"answer": "OK"}'
+    assert ollama_stream.call_args.args == ("POST", "http://127.0.0.1:11434/api/chat")
+    assert ollama_stream.call_args.kwargs["timeout"] == httpx.Timeout(
+        connect=10.0, write=30.0, read=120.0, pool=10.0
+    )
+    body = ollama_stream.call_args.kwargs["json"]
+    assert isinstance(body, dict)
+    assert body["model"] == "qwen3:8b"
+    assert body["stream"] is True
+    assert body["format"] == "json"
+    assert body["think"] is False
+    assert body["options"] == {"num_ctx": 8192, "temperature": 0.0, "num_predict": 1536}
+    metrics = next(record for record in caplog.records if record.name == "auditproof.llm_client")
+    assert metrics.levelname == "WARNING"
+    assert metrics.prompt_eval_tok_s == 200.0
+    assert metrics.eval_tok_s == 30.0
+    assert metrics.load_duration_ns == 750_000_000
+
+
+@pytest.mark.parametrize(("timeout", "deadline"), [(120, 300), (160, 400)])
+def test_ollama_native_caps_wall_time_even_without_a_complete_line(
+    monkeypatch: pytest.MonkeyPatch, ollama_stream: MagicMock, timeout: int, deadline: int
+) -> None:
+    response = ollama_stream.return_value.__enter__.return_value
+    response.iter_bytes.return_value = iter([b'{"message":', b'{"content":', b'"never done"'])
+    times = iter([0.0, 0.0, 100.0, deadline - 1.0, deadline + 1.0])
+    monkeypatch.setattr("auditproof.llm_client.time", SimpleNamespace(monotonic=lambda: next(times)))
+    sleeps: list[float] = []
+    client = LLMClient(Settings(_env_file=None, llm_timeout_seconds=timeout), sleep_fn=sleeps.append)
+
+    with pytest.raises(httpx.ReadTimeout, match="LLM stream exceeded total wall timeout"):
+        client.complete("Ping")
+
+    ollama_stream.assert_called_once()
+    ollama_stream.return_value.__exit__.assert_called_once()
+    assert sleeps == []
+
+
+def test_ollama_fast_fails_on_timeout_with_zero_retries() -> None:
+    from openai import APITimeoutError
+
+    req = httpx.Request("POST", "http://localhost:11434/v1/chat/completions")
+    fake_openai = MagicMock()
+    fake_openai.chat.completions.create.side_effect = APITimeoutError(request=req)
+
+    sleeps: list[float] = []
+    client = LLMClient(
+        Settings(_env_file=None, llm_base_url="http://127.0.0.1:11434/v1"),
+        client=fake_openai,
+        sleep_fn=sleeps.append,
+    )
+    with pytest.raises(APITimeoutError):
+        client.complete("Ping")
+    assert fake_openai.chat.completions.create.call_count == 1
+    assert sleeps == []
+
+
+def test_ollama_fast_fails_on_500_and_connection_error_with_single_short_retry() -> None:
+    from openai import APIConnectionError, InternalServerError
+
+    req = httpx.Request("POST", "http://127.0.0.1:11434/v1/chat/completions")
+    err_500 = InternalServerError("500", response=httpx.Response(500, request=req), body=None)
+    err_conn = APIConnectionError(request=req)
+
+    fake_openai = MagicMock()
+    fake_openai.chat.completions.create.side_effect = [err_500, err_500]
+    sleeps: list[float] = []
+    client = LLMClient(
+        Settings(_env_file=None, llm_base_url="http://localhost:11434/v1"),
+        client=fake_openai,
+        sleep_fn=sleeps.append,
+    )
+    with pytest.raises(InternalServerError):
+        client.complete("Ping")
+    assert fake_openai.chat.completions.create.call_count == 2
+    assert sleeps == [1.0]
+
+    fake_openai.chat.completions.create.reset_mock()
+    fake_openai.chat.completions.create.side_effect = [err_conn, err_conn]
+    sleeps.clear()
+    with pytest.raises(APIConnectionError):
+        client.complete("Ping")
+    assert fake_openai.chat.completions.create.call_count == 2
+    assert sleeps == [1.0]
+
+
+def test_ollama_native_fast_fails_on_timeout_and_caps_500_retry(
+    ollama_stream: MagicMock,
+) -> None:
+    req = httpx.Request("POST", "http://127.0.0.1:11434/api/chat")
+
+    def timed_out_stream():
+        yield b'{"message":{"content":"partial"}}\n'
+        raise httpx.ReadTimeout("timed out", request=req)
+
+    response = ollama_stream.return_value.__enter__.return_value
+    response.iter_bytes.return_value = timed_out_stream()
+    sleeps: list[float] = []
+    client = LLMClient(Settings(_env_file=None), sleep_fn=sleeps.append)
+    with pytest.raises(httpx.TimeoutException):
+        client.complete("Ping")
+    assert ollama_stream.call_count == 1
+    assert sleeps == []
+
+    ollama_stream.reset_mock()
+    resp = httpx.Response(500, request=req)
+    response.raise_for_status.side_effect = httpx.HTTPStatusError("500", request=req, response=resp)
+    sleeps.clear()
+    with pytest.raises(httpx.HTTPStatusError):
+        client.complete("Ping")
+    assert ollama_stream.call_count == 2
+    assert sleeps == [1.0]
+
+
 @pytest.mark.integration
 def test_live_ollama_completion_and_embedding() -> None:
     settings = Settings(_env_file=None)

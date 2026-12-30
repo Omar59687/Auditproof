@@ -29,6 +29,10 @@ class UnitScale(str, Enum):
 
 
 _NUMBER_RE = re.compile(r"^[+-]?\d+(?:\.\d+)?$")
+_DOLLAR_SCALE_RE = re.compile(
+    r"\bin\s+(billions|millions|thousands)\s+of\s+(?:u\.s\.\s+)?dollars\b",
+    re.IGNORECASE,
+)
 _SCALE_PATTERNS: list[tuple[re.Pattern[str], UnitScale]] = [
     (re.compile(r"\bin\s+(?:\$?\s*)?billions?\b|\$\s*billions?\b", re.IGNORECASE), UnitScale.BILLIONS),
     (re.compile(r"\bin\s+(?:\$?\s*)?millions?\b|\$\s*millions?\b", re.IGNORECASE), UnitScale.MILLIONS),
@@ -69,6 +73,9 @@ def detect_unit_scale(text: str) -> UnitScale:
     """Detect reporting unit scale from a table caption, header, or page text."""
     if not text:
         return UnitScale.UNKNOWN
+    dollar_scale = _DOLLAR_SCALE_RE.search(text)
+    if dollar_scale:
+        return UnitScale(dollar_scale[1].lower())
     for pattern, scale in _SCALE_PATTERNS:
         if pattern.search(text):
             return scale

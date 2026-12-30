@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import re
-from typing import Literal
+from enum import StrEnum
 
-QueryRoute = Literal["QUANT", "NARRATIVE", "MIXED"]
+
+class QueryRoute(StrEnum):
+    QUANT = "QUANT"
+    NARRATIVE = "NARRATIVE"
+    MIXED = "MIXED"
+    EXPLORATORY = "EXPLORATORY"
 
 _QUANT_PHRASE_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern, re.IGNORECASE)
@@ -92,22 +97,158 @@ _FOOTNOTE_OR_ITEM_RE = re.compile(
 
 _NUMBER_RE = re.compile(r"\d+")
 
+_EXPLORATORY_RE = re.compile(
+    r"\b(?:shocking|surprising|red[ -]flags?|biggest\s+risks?|notable|interesting|"
+    r"controversial|warnings?|key\s+takeaways?|highlights?|what\s+stands\s+out|"
+    r"anything\s+weird|major\s+changes?)\b",
+    re.IGNORECASE,
+)
+_LITIGATION_RE = re.compile(r"\blitigation\b", re.IGNORECASE)
+_FOCUSED_LEGAL_RE = re.compile(r"\blegal\s+proceedings?\b", re.IGNORECASE)
+_CALCULATION_REQUEST_RE = re.compile(
+    r"\b(?:calculate|compute|quantify|how\s+(?:much|many))\b"
+    r"|\b(?:what|which)\s+(?:percentage|percent|share|proportion|ratio|amount)\b"
+    r"|\blitigation\s+(?:expenses?|costs?|charges?|reserves?)\b"
+    r"|\bwhat\s+(?:is|was)\s+the\s+"
+    r"(?:(?!about\b|of\b|in\b|for\b)\w+\s+){0,5}"
+    r"(?:ratio|margin|growth\s+rate)\b",
+    re.IGNORECASE,
+)
+_METRIC_LOOKUP_RE = re.compile(
+    r"\bwhat\s+(?:is|was|were|are)\b[^?;]*\b(?:ratio|margin|percentage|amount|"
+    r"revenue|net\s+(?:income|sales)|eps|cash\s+flow)\b",
+    re.IGNORECASE,
+)
+
+
+_ARABIC_SCRIPT_RE = re.compile(r"[\u0600-\u06FF]")
+_ARABIC_DIACRITICS_RE = re.compile(r"[\u064B-\u065F\u0670\u0640]")
+_ARABIC_NORM_TRANS = str.maketrans({"إ": "ا", "أ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي"})
+
+_ARABIC_EXPLORATORY_RE = re.compile(
+    r"\b(?:"
+    r"عن\s+شو\s+بحكي"
+    r"|عن\s+ماذا\s+يتحدث"
+    r"|اخبار\s+صادمة"
+    r"|اكبر\s+المخاطر"
+    r"|اهم\s+المخاطر"
+    r"|ملخص\s+سريع"
+    r"|اشرح\s+لي\s+بشكل\s+سريع"
+    r"|بشكل\s+سريع"
+    r"|شو\s+اهم\s+شي"
+    r"|ما\s+هي\s+ابرز\s+المخاطر"
+    r"|ابرز\s+المخاطر"
+    r"|نقاط\s+حمراء"
+    r")\b"
+)
+
+_ARABIC_FINANCIAL_BRIDGE_RULES: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(pattern), expansion)
+    for pattern, expansion in (
+        (
+            r"\b(?:[وفبلك])?(?:ال)?(?:ايرادات|ايراد|مبيعات|عائدات)(?:ها|هم)?\b",
+            "revenue net sales",
+        ),
+        (
+            r"\b(?:[وفبلك])?(?:صافي\s+(?:ال)?(?:ربح|دخل)|(?:ال)?ربح\s+الصافي|"
+            r"(?:ال)?(?:خسارة|خسائر|خسر|ارباح|ربحية|ربح))(?:ها|هم)?\b",
+            "net income profit loss",
+        ),
+        (
+            r"\b(?:[وفبلك])?(?:(?:ال)?(?:ربح|دخل)\s+(?:ال)?تشغيلي|(?:ال)?تشغيلي)\b",
+            "operating income",
+        ),
+        (
+            r"\b(?:[وفبلك])?(?:ال)?(?:هامش|نسبة)\b",
+            "margin percentage",
+        ),
+        (
+            r"\b(?:[وفبلك])?(?:تكلفة\s+(?:ال)?(?:ايرادات|مبيعات)|(?:ال)?تكاليف)(?:ها|هم)?\b",
+            "cost of revenues cost of sales",
+        ),
+        (
+            r"\b(?:[وفبلك])?(?:(?:ال)?(?:ميزانية|اصول|التزامات|ديون)(?:ها|هم)?|حقوق\s+(?:ال)?مساهمين)\b",
+            "balance sheet assets liabilities debt equity",
+        ),
+        (
+            r"\b(?:[وفبلك])?(?:(?:ال)?تدفقات\s+(?:ال)?نقدية|(?:ال)?تدفق\s+(?:ال)?نقدي|"
+            r"(?:ال)?نقد(?:ية)?|(?:ال)?نفقات\s+(?:ال)?راسمالية)\b",
+            "cash flows operating cash capex",
+        ),
+        (
+            r"\b(?:[وفبلك])?(?:ال)?(?:قطاعات|اقسام)(?:ها|هم)?\b",
+            "operating segments segment information",
+        ),
+        (
+            r"\b(?:[وفبلك])?(?:ال)?(?:مخاطر|قضايا|دعاوي|قانونية|غرامة|غرامات)(?:ها|هم)?\b",
+            "risk factors legal proceedings litigation",
+        ),
+    )
+)
+
+
+def has_arabic_script(text: str) -> bool:
+    """Return True if text contains any Arabic script characters."""
+    return bool(_ARABIC_SCRIPT_RE.search(text or ""))
+
+
+def _normalize_arabic(text: str) -> str:
+    stripped = _ARABIC_DIACRITICS_RE.sub("", text)
+    return stripped.translate(_ARABIC_NORM_TRANS)
+
+
+def expand_arabic_financial_terms(question: str) -> str:
+    """Translate Arabic financial/audit keywords to English equivalents (empty if non-Arabic)."""
+    if not has_arabic_script(question):
+        return ""
+    norm = _normalize_arabic(question)
+    phrases: list[str] = []
+    seen: set[str] = set()
+    for pattern, expansion in _ARABIC_FINANCIAL_BRIDGE_RULES:
+        if pattern.search(norm) and expansion not in seen:
+            seen.add(expansion)
+            phrases.append(expansion)
+    return " ".join(phrases)
+
+
+def is_arabic_exploratory_query(question: str) -> bool:
+    """Return True when an Arabic question uses casual or exploratory summary phrasing."""
+    if not has_arabic_script(question):
+        return False
+    return bool(_ARABIC_EXPLORATORY_RE.search(_normalize_arabic(question)))
+
 
 def classify_query(question: str) -> QueryRoute:
-    """Classify an auditor question deterministically as QUANT, NARRATIVE, or MIXED."""
+    """Classify an auditor question by its requested evidence and intent."""
     if not question or not question.strip():
-        return "MIXED"
+        return QueryRoute.MIXED
 
-    quant_hits = sum(1 for pat in _QUANT_PHRASE_PATTERNS if pat.search(question))
-    narrative_hits = sum(1 for pat in _NARRATIVE_PHRASE_PATTERNS if pat.search(question))
+    arabic_bridge = expand_arabic_financial_terms(question)
+    if is_arabic_exploratory_query(question):
+        return QueryRoute.EXPLORATORY
+
+    match_text = f"{question} {arabic_bridge}" if arabic_bridge else question
+
+    exploratory = _EXPLORATORY_RE.search(match_text)
+    if not exploratory and not _FOCUSED_LEGAL_RE.search(match_text):
+        exploratory = _LITIGATION_RE.search(match_text)
+    if (
+        exploratory
+        and not _CALCULATION_REQUEST_RE.search(match_text)
+        and not _METRIC_LOOKUP_RE.search(match_text[:exploratory.start()])
+    ):
+        return QueryRoute.EXPLORATORY
+
+    quant_hits = sum(1 for pat in _QUANT_PHRASE_PATTERNS if pat.search(match_text))
+    narrative_hits = sum(1 for pat in _NARRATIVE_PHRASE_PATTERNS if pat.search(match_text))
 
     if quant_hits > 0 and narrative_hits > 0:
-        return "MIXED"
+        return QueryRoute.MIXED
     if quant_hits > 0:
-        return "QUANT"
+        return QueryRoute.QUANT
     if narrative_hits > 0:
-        return "NARRATIVE"
-    return "MIXED"
+        return QueryRoute.NARRATIVE
+    return QueryRoute.MIXED
 
 
 def extract_footnote_references(text: str) -> list[str]:

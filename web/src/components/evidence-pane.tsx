@@ -4,10 +4,16 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   BarChart2,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
   Download,
+  ExternalLink,
   FileSearch,
   Minus,
   Plus,
+  RotateCcw,
   X,
 } from "lucide-react";
 import type { Citation, DocumentRecord, PageMetadataResponse } from "@/lib/api-types";
@@ -20,18 +26,31 @@ import {
 } from "@/lib/api-client";
 import { APPLE_2023_INCOME_EXCERPT } from "@/lib/fixtures";
 
-interface EvidencePaneProps {
+export interface EvidencePaneProps {
   selected: SelectedCitationState | null;
   document?: DocumentRecord | null;
   backendOnline: boolean;
   apiBaseUrl?: string;
   onClose?: () => void;
+  onOpenFullReader?: (docId: string, page: number) => void;
 }
 
-const MIN_ZOOM = 75;
-const MAX_ZOOM = 150;
+const MIN_ZOOM = 70;
+const MAX_ZOOM = 250;
 const ZOOM_STEP = 15;
 const BASE_SHEET_WIDTH_PX = 448;
+
+interface CachedPdfDocument {
+  numPages: number;
+  getPage: (n: number) => Promise<{
+    getViewport: (opts: { scale: number }) => { width: number; height: number };
+    render: (opts: {
+      canvasContext: CanvasRenderingContext2D;
+      viewport: { width: number; height: number };
+    }) => { promise: Promise<void>; cancel?: () => void };
+  }>;
+  destroy?: () => Promise<void> | void;
+}
 
 function sourceTypeLabel(sourceType: Citation["source_type"]): string {
   switch (sourceType) {
@@ -46,7 +65,11 @@ function sourceTypeLabel(sourceType: Citation["source_type"]): string {
   }
 }
 
-function formatUnitScale(unitScale: string | null): string {
+function formatUnitScale(unitScale: string | null, quote?: string | null): string {
+  const trimmedQuote = quote?.trim() ?? "";
+  if (trimmedQuote.includes("%") && !trimmedQuote.includes("$")) {
+    return "Percent (%)";
+  }
   if (!unitScale) return "Quoted excerpt";
   const normalized = unitScale.trim().toLowerCase();
   if (normalized === "percent" || normalized === "%") return "Percent (%)";
@@ -72,12 +95,22 @@ export function EvidencePane({
   backendOnline,
   apiBaseUrl = DEFAULT_API_BASE_URL,
   onClose,
+  onOpenFullReader,
 }: EvidencePaneProps) {
   const citation = selected?.citation ?? null;
   const isDemoSample = selected?.origin === "demo";
 
   const [zoom, setZoom] = useState(100);
+  const [navState, setNavState] = useState<{ key: string; page: number } | null>(
+    null,
+  );
+  const [pageInput, setPageInput] = useState("");
+  const [pdfDoc, setPdfDoc] = useState<CachedPdfDocument | null>(null);
+  const [pdfNumPages, setPdfNumPages] = useState<number | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [copiedQuote, setCopiedQuote] = useState(false);
   const [pageMeta, setPageMeta] = useState<PageMetadataResponse | null>(null);
+  const [pageMetaFailed, setPageMetaFailed] = useState(false);
   const [pdfState, setPdfState] = useState<
     "idle" | "loading" | "rendered" | "error"
   >("idle");
@@ -89,9 +122,81 @@ export function EvidencePane({
 
   // Continuously mounted canvas ref so pdf.js never renders into an unmounted element
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const highlightRef = useRef<HTMLDivElement | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const totalPages = activeDoc?.page_count ?? null;
-  const activePage = citation?.page ?? null;
+  const citationKey = citation
+    ? `${selected?.runId ?? ""}:${citation.citation_id}:${citation.doc_id}:${citation.page}`
+    : null;
+  const totalPages = pdfNumPages ?? activeDoc?.page_count ?? null;
+  const activePage =
+    citation === null
+      ? null
+      : backendOnline && navState?.key === citationKey
+        ? navState.page
+        : citation.page;
+  const isOnCitedPage = citation !== null && activePage === citation.page;
+
+  const goToPage = (nextPage: number) => {
+    if (!citation || !citationKey) return;
+    const clamped =
+      totalPages !== null
+        ? Math.min(Math.max(1, nextPage), totalPages)
+        : Math.max(1, nextPage);
+    setNavState({ key: citationKey, page: clamped });
+    setPageInput(String(clamped));
+  };
+
+  const commitPageInput = () => {
+    if (activePage === null) return;
+    const parsed = Number.parseInt(pageInput.trim(), 10);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      goToPage(parsed);
+    } else {
+      setPageInput(String(activePage));
+    }
+  };
+
+  useEffect(() => {
+    setPageInput(activePage !== null ? String(activePage) : "");
+  }, [activePage]);
+
+  useEffect(() => {
+    setPdfNumPages(null);
+  }, [citation?.doc_id, backendOnline]);
+
+  useEffect(() => {
+    setCopiedQuote(false);
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, [citation?.citation_id, citation?.doc_id, citation?.page]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyQuote = async () => {
+    if (!citation?.quote) return;
+    try {
+      await navigator.clipboard?.writeText(citation.quote);
+      setCopiedQuote(true);
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedQuote(false);
+        copyTimerRef.current = null;
+      }, 1800);
+    } catch {
+      setCopiedQuote(false);
+    }
+  };
 
   const isExactDemoAppleTable =
     Boolean(citation) &&
@@ -107,39 +212,59 @@ export function EvidencePane({
     citation!.page === 24 &&
     citation!.source_type === "chart_vlm";
 
-  // Fetch live page dimensions strictly when backend is online (never fabricate dimensions)
+  const hasValidBbox =
+    citation !== null &&
+    citation.bbox[2] > citation.bbox[0] &&
+    citation.bbox[3] > citation.bbox[1];
+
+  // Fetch live page dimensions strictly when backend is online, bbox is non-empty, and viewing cited page
+  const citationDocId = citation?.doc_id ?? null;
+  const citationPage = citation?.page ?? null;
+
   useEffect(() => {
     setPageMeta(null);
-    if (!citation || !backendOnline) return;
+    setPageMetaFailed(false);
+    if (!citationDocId || citationPage === null || !backendOnline || !hasValidBbox || !isOnCitedPage) {
+      return;
+    }
 
     let cancelled = false;
-    fetchPageMetadata(citation.doc_id, citation.page, apiBaseUrl).then((res) => {
+    fetchPageMetadata(citationDocId, citationPage, apiBaseUrl).then((res) => {
       if (cancelled) return;
       if (res.ok && res.data) {
         setPageMeta(res.data);
+        setPageMetaFailed(false);
       } else {
         setPageMeta(null);
+        setPageMetaFailed(true);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [citation, backendOnline, apiBaseUrl]);
+  }, [citationDocId, citationPage, hasValidBbox, isOnCitedPage, backendOnline, apiBaseUrl]);
 
-  // Render live PDF binary via local bundled pdfjs-dist worker when backend is online
+  // Effect 1: Load PDF binary once per doc_id/retry and cache in state; destroy only on doc change or unmount
   useEffect(() => {
-    if (!citation || !backendOnline) {
+    if (!citationDocId || !backendOnline) {
+      setPdfDoc(null);
+      setPdfNumPages(null);
       setPdfState("idle");
       setPdfError(null);
       setCanvasCssSize(null);
       return;
     }
 
+    const docIdToLoad = citationDocId;
     let cancelled = false;
+    let loadingTask: { promise: Promise<unknown>; destroy?: () => Promise<void> | void } | null = null;
+    let loadedDoc: CachedPdfDocument | null = null;
+
+    setPdfDoc(null);
     setPdfState("loading");
     setPdfError(null);
 
-    async function renderLivePdf() {
+    async function loadPdfDocument() {
       try {
         const pdfjs = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = new URL(
@@ -147,20 +272,70 @@ export function EvidencePane({
           import.meta.url,
         ).toString();
 
-        const url = getDocumentFileUrl(citation!.doc_id, apiBaseUrl);
-        const loadingTask = pdfjs.getDocument({ url });
-        const pdf = await loadingTask.promise;
-        if (cancelled) return;
+        const url = getDocumentFileUrl(docIdToLoad, apiBaseUrl);
+        loadingTask = pdfjs.getDocument({ url }) as {
+          promise: Promise<unknown>;
+          destroy?: () => Promise<void> | void;
+        };
+        const resolved = (await loadingTask.promise) as CachedPdfDocument | null;
+        if (cancelled || !resolved) {
+          if (resolved) {
+            try {
+              void resolved.destroy?.();
+            } catch {}
+          }
+          return;
+        }
 
-        if (citation!.page < 1 || citation!.page > pdf.numPages) {
+        loadedDoc = resolved;
+        setPdfNumPages(resolved.numPages);
+        setPdfDoc(resolved);
+      } catch (err) {
+        if (!cancelled) {
           setPdfError(
-            `Cited page ${citation!.page} is out of range for this ${pdf.numPages}-page PDF.`,
+            err instanceof Error
+              ? err.message
+              : "Could not load live PDF document.",
+          );
+          setPdfState("error");
+        }
+      }
+    }
+
+    void loadPdfDocument();
+    return () => {
+      cancelled = true;
+      try {
+        void loadingTask?.destroy?.();
+      } catch {}
+      try {
+        void loadedDoc?.destroy?.();
+      } catch {}
+    };
+  }, [citationDocId, backendOnline, apiBaseUrl, retryNonce]);
+
+  // Effect 2: Render requested page from cached pdfDoc (never re-downloads on page turn or zoom)
+  useEffect(() => {
+    if (!pdfDoc || activePage === null) return;
+
+    const currentDoc = pdfDoc;
+    const pageToRender = activePage;
+    let cancelled = false;
+    let renderTask: { promise: Promise<void>; cancel?: () => void } | null = null;
+
+    setPdfError(null);
+
+    async function renderPage() {
+      try {
+        if (pageToRender < 1 || pageToRender > currentDoc.numPages) {
+          setPdfError(
+            `Page ${pageToRender} is out of range for this ${currentDoc.numPages}-page PDF.`,
           );
           setPdfState("error");
           return;
         }
 
-        const page = await pdf.getPage(citation!.page);
+        const page = await currentDoc.getPage(pageToRender);
         if (cancelled) return;
 
         const canvas = canvasRef.current;
@@ -187,7 +362,8 @@ export function EvidencePane({
         canvas.height = Math.round(renderViewport.height);
         setCanvasCssSize({ width: cssWidth, height: cssHeight });
 
-        await page.render({ canvasContext: context, viewport: renderViewport }).promise;
+        renderTask = page.render({ canvasContext: context, viewport: renderViewport });
+        await renderTask.promise;
         if (!cancelled) {
           setPdfState("rendered");
         }
@@ -203,15 +379,20 @@ export function EvidencePane({
       }
     }
 
-    void renderLivePdf();
+    void renderPage();
     return () => {
       cancelled = true;
+      try {
+        renderTask?.cancel?.();
+      } catch {}
     };
-  }, [citation, backendOnline, zoom, apiBaseUrl]);
+  }, [pdfDoc, activePage, zoom]);
 
-  // Only render a bbox highlight overlay when exact page & live metadata match
+  // Only render a bbox highlight overlay when viewing the exact cited page & live metadata matches
   const canShowLiveOverlay =
     pdfState === "rendered" &&
+    hasValidBbox &&
+    isOnCitedPage &&
     citation !== null &&
     pageMeta !== null &&
     pageMeta.doc_id === citation.doc_id &&
@@ -225,6 +406,15 @@ export function EvidencePane({
       )
     : null;
 
+  // Gently scroll the amber citation highlight box into view once rendered
+  useEffect(() => {
+    if (!highlightBox) return;
+    const el = highlightRef.current;
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }, [highlightBox?.topPct, highlightBox?.leftPct, pdfState, activePage, citationKey]);
+
   const scaledSheetWidth = Math.round(BASE_SHEET_WIDTH_PX * (zoom / 100));
   const pdfDownloadUrl = citation
     ? getDocumentFileUrl(citation.doc_id, apiBaseUrl)
@@ -236,23 +426,79 @@ export function EvidencePane({
       className="flex h-full min-h-0 flex-col bg-[var(--bg-evidence)]"
     >
       {/* Ultra-minimal 43px Header matching App Shell V2 */}
-      <header className="flex h-[var(--header-height)] shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-4">
-        <div className="flex items-center gap-2 text-[13px]">
-          <span className="font-medium text-[var(--text-primary)]">
+      <header className="flex h-[var(--header-height)] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3.5">
+        <div className="flex min-w-0 items-center gap-2 text-[13px]">
+          <span className="truncate whitespace-nowrap font-medium text-[var(--text-primary)]">
             Filing evidence
           </span>
           {activePage !== null && (
-            <span className="tabular-nums text-[12px] text-[var(--text-muted)]">
-              PDF p. {activePage}
-              {totalPages ? ` / ${totalPages}` : ""}
-            </span>
+            <div className="flex shrink-0 items-center gap-0.5">
+              {backendOnline && (
+                <button
+                  type="button"
+                  aria-label="Previous PDF page"
+                  disabled={activePage <= 1}
+                  onClick={() => goToPage(activePage - 1)}
+                  className="linear-transition inline-flex h-[22px] w-[22px] cursor-pointer items-center justify-center rounded-[5px] text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.7} aria-hidden="true" />
+                </button>
+              )}
+              {backendOnline ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    commitPageInput();
+                  }}
+                  className="flex items-center gap-1 text-[12px] text-[var(--text-muted)]"
+                >
+                  <span className="whitespace-nowrap">p.</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    aria-label="Jump to PDF page"
+                    value={pageInput}
+                    onChange={(e) => setPageInput(e.target.value)}
+                    onBlur={commitPageInput}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setPageInput(String(activePage));
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    className="h-[22px] w-[42px] rounded-[5px] border border-[var(--border-hairline)] bg-[var(--bg-control)]/70 px-1 text-center font-mono text-[12px] tabular-nums text-[var(--text-primary)] outline-none focus:border-[var(--border-solid)]"
+                  />
+                  {totalPages && (
+                    <span className="whitespace-nowrap tabular-nums">
+                      / {totalPages}
+                    </span>
+                  )}
+                </form>
+              ) : (
+                <span className="whitespace-nowrap tabular-nums text-[12px] text-[var(--text-muted)]">
+                  PDF p. {activePage}
+                  {totalPages ? ` / ${totalPages}` : ""}
+                </span>
+              )}
+              {backendOnline && (
+                <button
+                  type="button"
+                  aria-label="Next PDF page"
+                  disabled={totalPages !== null && activePage >= totalPages}
+                  onClick={() => goToPage(activePage + 1)}
+                  className="linear-transition inline-flex h-[22px] w-[22px] cursor-pointer items-center justify-center rounded-[5px] text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.7} aria-hidden="true" />
+                </button>
+              )}
+            </div>
           )}
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           {/* Quiet grouped zoom controls */}
           <div
-            className="flex items-center gap-1 text-[12px] text-[var(--text-secondary)]"
+            className="flex shrink-0 items-center gap-0.5 text-[12px] text-[var(--text-secondary)]"
             role="group"
             aria-label="Evidence zoom controls"
           >
@@ -265,9 +511,16 @@ export function EvidencePane({
             >
               <Minus className="h-3 w-3" strokeWidth={1.7} aria-hidden="true" />
             </button>
-            <span className="tabular-nums min-w-[38px] text-center text-[12px] text-[var(--text-secondary)]">
+            <button
+              type="button"
+              aria-label="Reset zoom to 100%"
+              title="Reset zoom to 100%"
+              disabled={!citation}
+              onClick={() => setZoom(100)}
+              className="linear-transition whitespace-nowrap tabular-nums min-w-[36px] cursor-pointer rounded-[5px] px-1 py-0.5 text-center text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
+            >
               {zoom}%
-            </span>
+            </button>
             <button
               type="button"
               aria-label="Zoom in"
@@ -279,24 +532,40 @@ export function EvidencePane({
             </button>
           </div>
 
+          {citation && activePage !== null && onOpenFullReader && (
+            <button
+              type="button"
+              aria-label="Open in full PDF reader"
+              title="Open in full PDF reader"
+              onClick={() => onOpenFullReader(citation.doc_id, activePage)}
+              className="linear-transition inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-[6px] px-2 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]"
+            >
+              <ExternalLink className="h-3 w-3 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+              <span className="hidden sm:inline">Reader</span>
+            </button>
+          )}
+
           {citation && backendOnline ? (
             <a
               href={pdfDownloadUrl}
               download={citation.filename}
-              className="linear-transition inline-flex h-[26px] items-center gap-1 rounded-[6px] px-2 text-[12px] font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-surface)] hover:text-[var(--text-primary)]"
+              aria-label="Download PDF"
+              title="Download PDF"
+              className="linear-transition inline-flex h-[26px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[6px] px-2 text-[12px] font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-surface)] hover:text-[var(--text-primary)]"
             >
-              <Download className="h-3 w-3" strokeWidth={1.6} aria-hidden="true" />
-              <span>Download PDF</span>
+              <Download className="h-3 w-3 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+              <span>PDF</span>
             </a>
           ) : (
             <button
               type="button"
               disabled
+              aria-label="Download PDF"
               title="Start the local FastAPI backend on port 8000 to download raw PDFs"
-              className="inline-flex h-[26px] cursor-not-allowed items-center gap-1 rounded-[6px] px-2 text-[12px] text-[var(--text-disabled)]"
+              className="inline-flex h-[26px] shrink-0 cursor-not-allowed items-center gap-1 whitespace-nowrap rounded-[6px] px-2 text-[12px] text-[var(--text-disabled)]"
             >
-              <Download className="h-3 w-3" strokeWidth={1.6} aria-hidden="true" />
-              <span>Download PDF</span>
+              <Download className="h-3 w-3 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+              <span>PDF</span>
             </button>
           )}
 
@@ -305,7 +574,7 @@ export function EvidencePane({
               type="button"
               aria-label="Close filing evidence"
               onClick={onClose}
-              className="linear-transition inline-flex h-[26px] w-[26px] cursor-pointer items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]"
+              className="linear-transition inline-flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]"
             >
               <X className="h-3.5 w-3.5" strokeWidth={1.7} aria-hidden="true" />
             </button>
@@ -313,7 +582,36 @@ export function EvidencePane({
         </div>
       </header>
 
-      {/* Scrollable Scaled Evidence Viewport — strictly separate from provenance footer so 150% zoom NEVER overlaps */}
+      {backendOnline && citation && !isOnCitedPage && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-control)]/40 px-3.5 py-1.5 text-[11px] text-[var(--text-muted)]">
+          <span className="truncate">
+            Browsing p. {activePage} — citation is on p. {citation.page}
+          </span>
+          <button
+            type="button"
+            onClick={() => setNavState(null)}
+            className="linear-transition shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-[var(--border-hairline)] bg-[var(--bg-control)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-ink)] hover:border-[var(--border-solid)] hover:text-[var(--text-primary)]"
+          >
+            Back to cited p. {citation.page}
+          </button>
+        </div>
+      )}
+
+      {backendOnline &&
+        pdfState === "rendered" &&
+        hasValidBbox &&
+        isOnCitedPage &&
+        pageMetaFailed && (
+          <div
+            role="status"
+            className="flex shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-control)]/30 px-3.5 py-1.5 text-[11px] text-[var(--text-muted)]"
+          >
+            <AlertTriangle className="h-3 w-3 shrink-0 text-[var(--semantic-amber-soft)]" aria-hidden="true" />
+            <span>Page coordinates unavailable — citation highlight box could not be drawn.</span>
+          </div>
+        )}
+
+      {/* Scrollable Scaled Evidence Viewport — strictly separate from provenance footer so 250% zoom NEVER overlaps */}
       <div className="min-h-0 flex-1 overflow-auto p-5">
         {!citation ? (
           <div className="flex h-full min-h-[260px] flex-col items-center justify-center gap-2.5 text-center">
@@ -364,9 +662,10 @@ export function EvidencePane({
               />
               {highlightBox && (
                 <div
+                  ref={highlightRef}
                   data-testid="pdf-bbox-highlight"
                   aria-label="Highlighted PDF citation region"
-                  className="pointer-events-none absolute rounded-[3px] border border-[var(--paper-marker)] bg-[var(--accent-primary)]/18"
+                  className="pointer-events-none absolute rounded-[3px] border-2 border-amber-500/90 bg-amber-300/25 shadow-[0_0_0_1px_rgba(245,158,11,0.3)]"
                   style={{
                     left: `${highlightBox.leftPct}%`,
                     top: `${highlightBox.topPct}%`,
@@ -576,9 +875,19 @@ export function EvidencePane({
                   </div>
 
                   {pdfError && (
-                    <div className="flex items-center gap-2 rounded-[6px] border border-[var(--border-solid)] bg-[var(--bg-base)] px-3 py-2 text-[12px] text-[var(--semantic-amber-soft)]">
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>PDF preview unavailable: {pdfError}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[var(--border-solid)] bg-[var(--bg-base)] px-3 py-2 text-[12px] text-[var(--semantic-amber-soft)]">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>PDF preview unavailable: {pdfError}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setRetryNonce((n) => n + 1)}
+                        className="linear-transition inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[5px] border border-[var(--border-hairline)] bg-[var(--bg-control)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-solid)]"
+                      >
+                        <RotateCcw className="h-3 w-3" strokeWidth={1.8} aria-hidden="true" />
+                        <span>Retry</span>
+                      </button>
                     </div>
                   )}
 
@@ -616,22 +925,49 @@ export function EvidencePane({
                 {sourceTypeLabel(citation.source_type)}
               </span>
             </div>
-            <p className="m-0 text-[var(--text-muted)]">
-              {citation.section} ·{" "}
-              {isExactDemoAppleTable
-                ? `Printed p. ${APPLE_2023_INCOME_EXCERPT.printedPage} (PDF p. ${citation.page})`
-                : `PDF p. ${citation.page}`}
-              {citation.confidence !== "EXTRACTED"
-                ? ` · ${citation.confidence}`
-                : ""}
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="m-0 text-[var(--text-muted)]">
+                {citation.section} ·{" "}
+                {isExactDemoAppleTable
+                  ? `Printed p. ${APPLE_2023_INCOME_EXCERPT.printedPage} (PDF p. ${citation.page})`
+                  : `PDF p. ${citation.page}`}
+                {citation.confidence !== "EXTRACTED"
+                  ? ` · ${citation.confidence}`
+                  : ""}
+              </p>
+              {citation.quote && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleCopyQuote();
+                  }}
+                  className="linear-transition inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]"
+                >
+                  {copiedQuote ? (
+                    <>
+                      <Check className="h-3 w-3 text-emerald-500" strokeWidth={1.8} aria-hidden="true" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" strokeWidth={1.6} aria-hidden="true" />
+                      <span>Copy quote</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
             <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--text-muted)]">
               <span>
-                {formatUnitScale(citation.unit_scale)} · Highlighted region bounds
+                {hasValidBbox
+                  ? `${formatUnitScale(citation.unit_scale, citation.quote)} · Highlighted region bounds`
+                  : "Table of contents section jump"}
               </span>
-              <code className="tabular-nums font-mono text-[11px] text-[var(--text-secondary)]">
-                [{citation.bbox.map((n) => n.toFixed(1)).join(", ")}]
-              </code>
+              {hasValidBbox && (
+                <code className="tabular-nums font-mono text-[11px] text-[var(--text-secondary)]">
+                  [{citation.bbox.map((n) => n.toFixed(1)).join(", ")}]
+                </code>
+              )}
             </div>
           </div>
         </footer>

@@ -1,14 +1,28 @@
 import type {
   AuditLogFormat,
+  AuditLogRecord,
+  AuditLogsListResponse,
   Citation,
+  ConversationTurn,
   DocType,
   DocumentRecord,
+  DocumentUpdateInput,
   DocumentsListResponse,
   HealthResponse,
   IngestResponse,
   PageMetadataResponse,
   QueryRequest,
   QueryResponse,
+  ThreadRecord,
+  ThreadsListResponse,
+  TocListResponse,
+  TocNodeRecord,
+  Verdict,
+  WorkspaceCreateInput,
+  WorkspaceOverviewResponse,
+  WorkspaceRecord,
+  WorkspaceUpdateInput,
+  WorkspacesListResponse,
 } from "./api-types";
 import {
   DEMO_ABSTAINED_RESPONSE,
@@ -87,6 +101,32 @@ async function extractErrorDetail(res: Response, fallback: string): Promise<stri
   return `${fallback} (HTTP ${res.status})`;
 }
 
+async function requestJson<T>(
+  url: string,
+  init: RequestInit,
+  fallbackError: string,
+  fetchImpl: FetchLike,
+): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetchImpl(url, init);
+  } catch (err) {
+    throw new ApiRequestError(
+      err instanceof Error ? `${fallbackError} (${err.message})` : fallbackError,
+      null,
+    );
+  }
+
+  if (!res.ok) {
+    throw new ApiRequestError(
+      await extractErrorDetail(res, fallbackError),
+      res.status,
+    );
+  }
+
+  return (await res.json()) as T;
+}
+
 export function getDocumentFileUrl(
   docId: string,
   baseUrl: string = DEFAULT_API_BASE_URL,
@@ -123,9 +163,14 @@ export async function fetchHealth(
 export async function fetchDocuments(
   baseUrl: string = DEFAULT_API_BASE_URL,
   fetchImpl: FetchLike = fetch,
+  workspaceId?: string,
 ): Promise<DocumentsFetchResult> {
+  const query =
+    workspaceId && workspaceId.trim().length > 0
+      ? `?workspace_id=${encodeURIComponent(workspaceId.trim())}`
+      : "";
   try {
-    const res = await fetchImpl(buildUrl(baseUrl, "/documents"), {
+    const res = await fetchImpl(buildUrl(baseUrl, `/documents${query}`), {
       method: "GET",
       headers: { Accept: "application/json" },
     });
@@ -152,6 +197,8 @@ export interface IngestDocumentInput {
   company?: string;
   fiscal_year?: number;
   doc_type?: DocType;
+  workspace_id?: string;
+  display_name?: string;
 }
 
 export async function ingestDocument(
@@ -168,6 +215,12 @@ export async function ingestDocument(
     formData.append("fiscal_year", String(input.fiscal_year));
   }
   formData.append("doc_type", input.doc_type ?? "10-K");
+  if (input.workspace_id && input.workspace_id.trim().length > 0) {
+    formData.append("workspace_id", input.workspace_id.trim());
+  }
+  if (input.display_name && input.display_name.trim().length > 0) {
+    formData.append("display_name", input.display_name.trim());
+  }
 
   let res: Response;
   try {
@@ -330,8 +383,24 @@ export async function runAuditQuery(
   request: QueryRequest,
   baseUrl: string = DEFAULT_API_BASE_URL,
   fetchImpl: FetchLike = fetch,
+  signal?: AbortSignal,
 ): Promise<QueryExecutionResult> {
   // Strictly send only documented QueryRequest fields from docs/API_CONTRACT.md
+  const trimmedModel = request.model?.trim();
+  const normalizedHistory: ConversationTurn[] = Array.isArray(request.conversation_history)
+    ? request.conversation_history
+        .filter(
+          (turn): turn is ConversationTurn =>
+            (turn?.role === "user" || turn?.role === "assistant") &&
+            typeof turn.content === "string" &&
+            turn.content.trim().length > 0,
+        )
+        .map((turn) => ({
+          role: turn.role,
+          content: turn.content.trim(),
+        }))
+        .slice(-6)
+    : [];
   const body: QueryRequest = {
     question: request.question,
     filters: {
@@ -344,8 +413,15 @@ export async function runAuditQuery(
       ...(request.filters?.doc_ids !== undefined
         ? { doc_ids: request.filters.doc_ids }
         : {}),
+      ...(request.filters?.workspace_id !== undefined
+        ? { workspace_id: request.filters.workspace_id }
+        : {}),
     },
-    strict_mode: true,
+    strict_mode: request.strict_mode,
+    ...(trimmedModel ? { model: trimmedModel } : {}),
+    ...(normalizedHistory.length > 0
+      ? { conversation_history: normalizedHistory }
+      : {}),
   };
 
   let res: Response;
@@ -354,8 +430,17 @@ export async function runAuditQuery(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      ...(signal ? { signal } : {}),
     });
   } catch (err) {
+    if (
+      (typeof DOMException !== "undefined" &&
+        err instanceof DOMException &&
+        err.name === "AbortError") ||
+      (err instanceof Error && err.name === "AbortError")
+    ) {
+      throw err;
+    }
     throw new ApiRequestError(
       err instanceof Error
         ? `Audit query failed — backend unreachable (${err.message})`
@@ -403,6 +488,254 @@ export async function fetchAuditLog(
     );
   }
   return await res.text();
+}
+
+export async function fetchWorkspaces(
+  baseUrl: string = DEFAULT_API_BASE_URL,
+  fetchImpl: FetchLike = fetch,
+): Promise<WorkspaceRecord[]> {
+  const data = await requestJson<WorkspacesListResponse>(
+    buildUrl(baseUrl, "/workspaces"),
+    {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    },
+    "Failed to load workspaces",
+    fetchImpl,
+  );
+  return data.workspaces ?? [];
+}
+
+export async function createWorkspaceApi(
+  input: WorkspaceCreateInput,
+  baseUrl: string = DEFAULT_API_BASE_URL,
+  fetchImpl: FetchLike = fetch,
+): Promise<WorkspaceRecord> {
+  return await requestJson<WorkspaceRecord>(
+    buildUrl(baseUrl, "/workspaces"),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+    "Failed to create workspace",
+    fetchImpl,
+  );
+}
+
+export async function updateWorkspaceApi(
+  workspaceId: string,
+  patch: WorkspaceUpdateInput,
+  baseUrl: string = DEFAULT_API_BASE_URL,
+  fetchImpl: FetchLike = fetch,
+): Promise<WorkspaceRecord> {
+  return await requestJson<WorkspaceRecord>(
+    buildUrl(baseUrl, `/workspaces/${encodeURIComponent(workspaceId)}`),
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    },
+    "Failed to update workspace",
+    fetchImpl,
+  );
+}
+
+export async function deleteWorkspaceApi(
+  workspaceId: string,
+  baseUrl: string = DEFAULT_API_BASE_URL,
+  fetchImpl: FetchLike = fetch,
+): Promise<{ deleted: boolean; workspace_id: string }> {
+  return await requestJson<{ deleted: boolean; workspace_id: string }>(
+    buildUrl(baseUrl, `/workspaces/${encodeURIComponent(workspaceId)}`),
+    {
+      method: "DELETE",
+      headers: { Accept: "application/json" },
+    },
+    "Failed to delete workspace",
+    fetchImpl,
+  );
+}
+
+export async function fetchWorkspaceOverview(
+  workspaceId: string | "all",
+  options: { docId?: string | null } = {},
+  baseUrl: string = DEFAULT_API_BASE_URL,
+  fetchImpl: FetchLike = fetch,
+): Promise<WorkspaceOverviewResponse | null> {
+  const trimmedDocId = options.docId?.trim();
+  const query = trimmedDocId ? `?doc_id=${encodeURIComponent(trimmedDocId)}` : "";
+  const path =
+    workspaceId === "all"
+      ? `/overview${query}`
+      : `/workspaces/${encodeURIComponent(workspaceId)}/overview${query}`;
+  try {
+    const res = await fetchImpl(buildUrl(baseUrl, path), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) {
+      return null;
+    }
+    return (await res.json()) as WorkspaceOverviewResponse;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateDocumentApi(
+  docId: string,
+  patch: DocumentUpdateInput,
+  baseUrl: string = DEFAULT_API_BASE_URL,
+  fetchImpl: FetchLike = fetch,
+): Promise<DocumentRecord> {
+  return await requestJson<DocumentRecord>(
+    buildUrl(baseUrl, `/documents/${encodeURIComponent(docId)}`),
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    },
+    "Failed to update document",
+    fetchImpl,
+  );
+}
+
+export async function deleteDocumentApi(
+  docId: string,
+  baseUrl: string = DEFAULT_API_BASE_URL,
+  fetchImpl: FetchLike = fetch,
+): Promise<{ deleted: boolean; doc_id: string }> {
+  return await requestJson<{ deleted: boolean; doc_id: string }>(
+    buildUrl(baseUrl, `/documents/${encodeURIComponent(docId)}`),
+    {
+      method: "DELETE",
+      headers: { Accept: "application/json" },
+    },
+    "Failed to delete document",
+    fetchImpl,
+  );
+}
+
+export async function fetchTocNodes(
+  workspaceId?: string,
+  baseUrl: string = DEFAULT_API_BASE_URL,
+  fetchImpl: FetchLike = fetch,
+): Promise<TocNodeRecord[]> {
+  const query =
+    workspaceId && workspaceId.trim().length > 0
+      ? `?workspace_id=${encodeURIComponent(workspaceId.trim())}`
+      : "";
+  const data = await requestJson<TocListResponse>(
+    buildUrl(baseUrl, `/toc${query}`),
+    {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    },
+    "Failed to load table of contents",
+    fetchImpl,
+  );
+  return data.toc_nodes ?? [];
+}
+
+export async function fetchAuditLogs(
+  options: { workspaceId?: string; verdict?: Verdict; limit?: number } = {},
+  baseUrl: string = DEFAULT_API_BASE_URL,
+  fetchImpl: FetchLike = fetch,
+): Promise<AuditLogRecord[]> {
+  const params = new URLSearchParams();
+  if (options.workspaceId && options.workspaceId.trim().length > 0) {
+    params.set("workspace_id", options.workspaceId.trim());
+  }
+  if (options.verdict) {
+    params.set("verdict", options.verdict);
+  }
+  if (typeof options.limit === "number" && Number.isFinite(options.limit)) {
+    params.set("limit", String(options.limit));
+  }
+  const qs = params.toString();
+  const data = await requestJson<AuditLogsListResponse>(
+    buildUrl(baseUrl, qs ? `/audit-logs?${qs}` : "/audit-logs"),
+    {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    },
+    "Failed to load audit logs",
+    fetchImpl,
+  );
+  return data.audit_logs ?? [];
+}
+
+export async function fetchThreads(
+  workspaceId?: string,
+  baseUrl: string = DEFAULT_API_BASE_URL,
+  fetchImpl: FetchLike = fetch,
+): Promise<ThreadRecord[]> {
+  const query =
+    workspaceId && workspaceId.trim().length > 0
+      ? `?workspace_id=${encodeURIComponent(workspaceId.trim())}`
+      : "";
+  const data = await requestJson<ThreadsListResponse>(
+    buildUrl(baseUrl, `/threads${query}`),
+    {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    },
+    "Failed to load threads",
+    fetchImpl,
+  );
+  return data.threads ?? [];
+}
+
+export async function upsertThreadApi(
+  thread: ThreadRecord,
+  baseUrl: string = DEFAULT_API_BASE_URL,
+  fetchImpl: FetchLike = fetch,
+): Promise<ThreadRecord> {
+  return await requestJson<ThreadRecord>(
+    buildUrl(baseUrl, "/threads"),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(thread),
+    },
+    "Failed to save thread",
+    fetchImpl,
+  );
+}
+
+export async function updateThreadApi(
+  threadId: string,
+  patch: Partial<Pick<ThreadRecord, "title" | "starred" | "updated_at" | "messages">>,
+  baseUrl: string = DEFAULT_API_BASE_URL,
+  fetchImpl: FetchLike = fetch,
+): Promise<ThreadRecord> {
+  return await requestJson<ThreadRecord>(
+    buildUrl(baseUrl, `/threads/${encodeURIComponent(threadId)}`),
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    },
+    "Failed to update thread",
+    fetchImpl,
+  );
+}
+
+export async function deleteThreadApi(
+  threadId: string,
+  baseUrl: string = DEFAULT_API_BASE_URL,
+  fetchImpl: FetchLike = fetch,
+): Promise<{ deleted: boolean; thread_id: string }> {
+  return await requestJson<{ deleted: boolean; thread_id: string }>(
+    buildUrl(baseUrl, `/threads/${encodeURIComponent(threadId)}`),
+    {
+      method: "DELETE",
+      headers: { Accept: "application/json" },
+    },
+    "Failed to delete thread",
+    fetchImpl,
+  );
 }
 
 export function formatDemoAuditLog(

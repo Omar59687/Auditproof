@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
+import { cn } from "@/lib/utils";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { Toaster } from "@/components/ui/sonner";
+import { ThemeProvider } from "@/components/theme-provider";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -30,10 +34,16 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${jetbrainsMono.variable} dark`}
+      suppressHydrationWarning
+      className={cn(inter.variable, jetbrainsMono.variable)}
     >
-      <body className="h-screen w-screen overflow-hidden bg-[var(--bg-shell)] text-[var(--text-body)] antialiased">
-        {children}
+      <body className="h-screen w-screen overflow-hidden bg-sidebar text-foreground antialiased">
+        <ThemeProvider>
+          <TooltipProvider delayDuration={150}>
+            {children}
+            <Toaster position="bottom-right" />
+          </TooltipProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

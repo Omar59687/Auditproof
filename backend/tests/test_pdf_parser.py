@@ -5,15 +5,67 @@ from __future__ import annotations
 from pathlib import Path
 
 import fitz  # PyMuPDF
+import pytest
 
 from auditproof.ingest.models import build_parsed_table
+from auditproof.ingest.normalizer import detect_unit_scale
 from auditproof.ingest.pdf_parser import (
     RawPage,
+    RawTable,
     RawTextBlock,
     _merge_text_blocks,
     parse_extracted_pages,
     parse_pdf,
 )
+
+
+@pytest.mark.parametrize(
+    ("label", "scale"),
+    [
+        ("(in billions of U.S. dollars)", "billions"),
+        ("(in millions of dollars)", "millions"),
+        ("(IN THOUSANDS OF U.S.\nDOLLARS)", "thousands"),
+    ],
+)
+def test_explicit_dollar_scale_takes_precedence_over_incidental_annual_report_text(
+    label: str, scale: str
+) -> None:
+    assert detect_unit_scale(f"Prior year amounts appear in billions and millions. {label}").value == scale
+
+
+@pytest.mark.parametrize(
+    ("header_fragments", "scale", "caption", "expected"),
+    [
+        ([], "billions", "Revenue", "billions"),
+        (["Fiscal"], "millions", "Revenue", "millions"),
+        (["Increase Increase", "(Decrease) (Decrease)", "Fiscal"], "millions", "Revenue", "millions"),
+        ([], "millions", "Revenue (in thousands)", "thousands"),
+    ],
+)
+def test_table_scale_falls_back_to_inline_header_rows(
+    header_fragments: list[str], scale: str, caption: str, expected: str
+) -> None:
+    raw_table = RawTable(
+        rows=[
+            ["Metric", "Percent", "2024", "2023"],
+            *[[fragment, "", "", ""] for fragment in header_fragments],
+            [f"(in {scale} of U.S. dollars)", "", "", ""],
+            ["North America", "2%", "$31", "$30"],
+            ["EMEA", "1%", "$23", "$22"],
+        ],
+        bbox=[10.0, 20.0, 250.0, 100.0],
+        caption=caption,
+    )
+    parsed = parse_extracted_pages(
+        [RawPage(page=1, tables=[raw_table])],
+        doc_id="filing",
+        filename="filing.pdf",
+        company="TestCo",
+        fiscal_year=2024,
+    )
+
+    assert parsed.tables[0].unit_scale == expected
+    assert parsed.chunks[0].unit_scale == expected
 
 
 def _build_sample_10k_pdf(pdf_path: Path) -> None:

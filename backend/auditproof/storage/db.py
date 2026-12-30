@@ -14,8 +14,22 @@ from pathlib import Path
 import re
 import sqlite3
 from typing import Any
+from uuid import uuid4
+
+_UNSET = object()
+_IDENTITY_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
 _SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS workspaces (
+    workspace_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    ticker TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    icon TEXT NOT NULL DEFAULT 'building',
+    color TEXT NOT NULL DEFAULT 'obsidian',
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS documents (
     doc_id TEXT PRIMARY KEY,
     filename TEXT NOT NULL,
@@ -25,7 +39,9 @@ CREATE TABLE IF NOT EXISTS documents (
     doc_type TEXT NOT NULL DEFAULT '10-K',
     page_count INTEGER NOT NULL DEFAULT 0,
     page_dims_json TEXT NOT NULL DEFAULT '{}',
-    ingested_at TEXT NOT NULL
+    ingested_at TEXT NOT NULL,
+    workspace_id TEXT,
+    display_name TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_documents_company_year
@@ -98,6 +114,30 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     response_json TEXT NOT NULL DEFAULT '{}',
     latency_ms INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS chat_threads (
+    thread_id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    scope_label TEXT NOT NULL DEFAULT '',
+    company TEXT NOT NULL DEFAULT '',
+    starred INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    messages_json TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_threads_workspace ON chat_threads(workspace_id);
+"""
+
+_WORKSPACE_RECORD_SQL = """
+    SELECT w.*,
+           (SELECT COUNT(*) FROM documents d WHERE d.workspace_id = w.workspace_id) AS document_count
+    FROM workspaces w
+"""
+
+_DOCUMENT_COLUMNS = """
+    doc_id, filename, company, ticker, fiscal_year, doc_type, page_count, ingested_at,
+    workspace_id, COALESCE(NULLIF(display_name, ''), filename) AS display_name
 """
 
 
@@ -133,6 +173,20 @@ def _load_json(raw: str | None, default: Any) -> Any:
     return json.loads(raw)
 
 
+def _audit_log_record(row: sqlite3.Row) -> dict[str, Any]:
+    record = dict(row)
+    record["filters"] = _load_json(record.pop("filters_json"), {})
+    record["response"] = _load_json(record.pop("response_json"), {})
+    return record
+
+
+def _thread_record(row: sqlite3.Row) -> dict[str, Any]:
+    record = dict(row)
+    record["starred"] = bool(record["starred"])
+    record["messages"] = _load_json(record.pop("messages_json"), [])
+    return record
+
+
 def _build_fts_query(query: str) -> str:
     """Sanitize free-text user input into a safe FTS5 MATCH expression."""
     cleaned = re.sub(r"['’]s\b", "", query, flags=re.IGNORECASE)
@@ -154,6 +208,17 @@ def _parse_page_dims(page_dims: dict[str, Any], page: int) -> tuple[float, float
         h = dims.get("page_height", dims.get("height", 0.0))
         return float(w), float(h)
     return 0.0, 0.0
+
+
+def _validate_identity_slug(value: str | None, *, default: str | None = None) -> str | None:
+    if value is None:
+        return default
+    cleaned = value.strip().lower()
+    if not cleaned:
+        return default
+    if len(cleaned) > 32 or not _IDENTITY_SLUG_RE.match(cleaned):
+        raise ValueError(f"Invalid workspace identity slug: {value!r} (must be <=32 chars, [a-z0-9_-]).")
+    return cleaned
 
 
 def _md_cell(value: Any) -> str:
@@ -181,6 +246,26 @@ class AuditStore:
         with closing(self._connect()) as conn:
             conn.execute("PRAGMA journal_mode = WAL;")
             conn.executescript(_SCHEMA_SQL)
+            with conn:
+                # Serialize the check and migration across processes opening a legacy DB.
+                conn.execute("BEGIN IMMEDIATE")
+                ws_columns = {row["name"] for row in conn.execute("PRAGMA table_info(workspaces)")}
+                if "icon" not in ws_columns:
+                    conn.execute(
+                        "ALTER TABLE workspaces ADD COLUMN icon TEXT NOT NULL DEFAULT 'building'"
+                    )
+                if "color" not in ws_columns:
+                    conn.execute(
+                        "ALTER TABLE workspaces ADD COLUMN color TEXT NOT NULL DEFAULT 'obsidian'"
+                    )
+                doc_columns = {row["name"] for row in conn.execute("PRAGMA table_info(documents)")}
+                if "workspace_id" not in doc_columns:
+                    conn.execute("ALTER TABLE documents ADD COLUMN workspace_id TEXT")
+                if "display_name" not in doc_columns:
+                    conn.execute("ALTER TABLE documents ADD COLUMN display_name TEXT")
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_documents_workspace ON documents(workspace_id)"
+                )
             # Migrate legacy single-column PK on toc_nodes(node_id) -> composite (doc_id, node_id)
             pk_cols = [
                 row["name"]
@@ -213,6 +298,81 @@ class AuditStore:
                 )
             conn.commit()
 
+    def list_workspaces(self) -> list[dict[str, Any]]:
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                _WORKSPACE_RECORD_SQL + " ORDER BY w.created_at ASC, w.rowid ASC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_workspace(self, workspace_id: str) -> dict[str, Any] | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                _WORKSPACE_RECORD_SQL + " WHERE w.workspace_id = ?", (workspace_id,)
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def create_workspace(
+        self,
+        name: str,
+        ticker: str = "",
+        description: str = "",
+        icon: str | None = "building",
+        color: str | None = "obsidian",
+        workspace_id: str | None = None,
+    ) -> dict[str, Any]:
+        resolved_icon = _validate_identity_slug(icon, default="building")
+        resolved_color = _validate_identity_slug(color, default="obsidian")
+        workspace_id = workspace_id if workspace_id is not None else f"ws_{uuid4().hex}"
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO workspaces (workspace_id, name, ticker, description, icon, color, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (workspace_id, name, ticker, description, resolved_icon, resolved_color, _utc_now_iso()),
+            )
+            row = conn.execute(
+                _WORKSPACE_RECORD_SQL + " WHERE w.workspace_id = ?", (workspace_id,)
+            ).fetchone()
+        return dict(row)
+
+    def update_workspace(
+        self,
+        workspace_id: str,
+        *,
+        name: str | None = None,
+        ticker: str | None = None,
+        description: str | None = None,
+        icon: str | None = None,
+        color: str | None = None,
+    ) -> dict[str, Any] | None:
+        resolved_icon = _validate_identity_slug(icon, default=None)
+        resolved_color = _validate_identity_slug(color, default=None)
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                UPDATE workspaces SET name = COALESCE(?, name), ticker = COALESCE(?, ticker),
+                                      description = COALESCE(?, description),
+                                      icon = COALESCE(?, icon), color = COALESCE(?, color)
+                WHERE workspace_id = ?
+                """,
+                (name, ticker, description, resolved_icon, resolved_color, workspace_id),
+            )
+            row = conn.execute(
+                _WORKSPACE_RECORD_SQL + " WHERE w.workspace_id = ?", (workspace_id,)
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def delete_workspace(self, workspace_id: str) -> bool:
+        with closing(self._connect()) as conn, conn:
+            deleted = conn.execute("DELETE FROM workspaces WHERE workspace_id = ?", (workspace_id,))
+            if deleted.rowcount == 0:
+                return False
+            conn.execute("UPDATE documents SET workspace_id = NULL WHERE workspace_id = ?", (workspace_id,))
+            conn.execute("DELETE FROM chat_threads WHERE workspace_id = ?", (workspace_id,))
+        return True
+
     def upsert_document(
         self,
         doc: dict[str, Any],
@@ -240,8 +400,8 @@ class AuditStore:
                     """
                     INSERT INTO documents (
                         doc_id, filename, company, ticker, fiscal_year,
-                        doc_type, page_count, page_dims_json, ingested_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        doc_type, page_count, page_dims_json, ingested_at, workspace_id, display_name
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(doc_id) DO UPDATE SET
                         filename = excluded.filename,
                         company = excluded.company,
@@ -250,7 +410,9 @@ class AuditStore:
                         doc_type = excluded.doc_type,
                         page_count = excluded.page_count,
                         page_dims_json = excluded.page_dims_json,
-                        ingested_at = excluded.ingested_at
+                        ingested_at = excluded.ingested_at,
+                        workspace_id = CASE WHEN ? THEN excluded.workspace_id ELSE documents.workspace_id END,
+                        display_name = CASE WHEN ? THEN excluded.display_name ELSE documents.display_name END
                     """,
                     (
                         doc_id,
@@ -262,6 +424,10 @@ class AuditStore:
                         int(doc.get("page_count", 0)),
                         page_dims_json,
                         ingested_at,
+                        doc.get("workspace_id"),
+                        doc.get("display_name"),
+                        "workspace_id" in doc,
+                        "display_name" in doc,
                     ),
                 )
 
@@ -358,8 +524,9 @@ class AuditStore:
         self,
         company: str | None = None,
         fiscal_years: list[int] | None = None,
+        workspace_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        """List indexed documents with optional company and fiscal_year filters."""
+        """List indexed documents with optional company, fiscal year, and workspace filters."""
         clauses: list[str] = []
         params: list[Any] = []
 
@@ -370,10 +537,13 @@ class AuditStore:
             placeholders = ", ".join("?" for _ in fiscal_years)
             clauses.append(f"fiscal_year IN ({placeholders})")
             params.extend(int(y) for y in fiscal_years)
+        if workspace_id is not None:
+            clauses.append("workspace_id = ?")
+            params.append(workspace_id)
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         sql = f"""
-            SELECT doc_id, filename, company, ticker, fiscal_year, doc_type, page_count, ingested_at
+            SELECT {_DOCUMENT_COLUMNS}
             FROM documents
             {where_sql}
             ORDER BY company ASC, fiscal_year DESC, doc_id ASC
@@ -386,9 +556,8 @@ class AuditStore:
         """Fetch a single document record including decoded page_dims."""
         with closing(self._connect()) as conn:
             row = conn.execute(
-                """
-                SELECT doc_id, filename, company, ticker, fiscal_year,
-                       doc_type, page_count, page_dims_json, ingested_at
+                f"""
+                SELECT {_DOCUMENT_COLUMNS}, page_dims_json
                 FROM documents
                 WHERE doc_id = ?
                 """,
@@ -396,17 +565,48 @@ class AuditStore:
             ).fetchone()
         if row is None:
             return None
-        return {
-            "doc_id": row["doc_id"],
-            "filename": row["filename"],
-            "company": row["company"],
-            "ticker": row["ticker"],
-            "fiscal_year": row["fiscal_year"],
-            "doc_type": row["doc_type"],
-            "page_count": row["page_count"],
-            "page_dims": _load_json(row["page_dims_json"], {}),
-            "ingested_at": row["ingested_at"],
-        }
+        document = dict(row)
+        document["page_dims"] = _load_json(document.pop("page_dims_json"), {})
+        return document
+
+    def update_document(
+        self,
+        doc_id: str,
+        *,
+        display_name: str | None = None,
+        company: str | None = None,
+        fiscal_year: int | None = None,
+        doc_type: str | None = None,
+        workspace_id: Any = _UNSET,
+    ) -> dict[str, Any] | None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                UPDATE documents
+                SET display_name = COALESCE(?, display_name), company = COALESCE(?, company),
+                    fiscal_year = COALESCE(?, fiscal_year), doc_type = COALESCE(?, doc_type),
+                    workspace_id = CASE WHEN ? THEN ? ELSE workspace_id END
+                WHERE doc_id = ?
+                """,
+                (
+                    display_name, company, fiscal_year, doc_type, workspace_id is not _UNSET,
+                    None if workspace_id is _UNSET else workspace_id, doc_id,
+                ),
+            )
+            row = conn.execute(
+                f"SELECT {_DOCUMENT_COLUMNS} FROM documents WHERE doc_id = ?", (doc_id,)
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def delete_document(self, doc_id: str) -> bool:
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                "DELETE FROM chunks_fts WHERE chunk_id IN (SELECT chunk_id FROM chunks WHERE doc_id = ?)",
+                (doc_id,),
+            )
+            # Foreign key cascades remove chunks, extracted tables, and TOC nodes.
+            deleted = conn.execute("DELETE FROM documents WHERE doc_id = ?", (doc_id,))
+        return deleted.rowcount > 0
 
     def count_documents(self) -> int:
         """Return total number of indexed documents."""
@@ -425,6 +625,92 @@ class AuditStore:
                 ORDER BY start_page ASC, level ASC, node_id ASC
                 """,
                 (doc_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_document_profile_stats(self, doc_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+        """Read evidence counts and TOC nodes for a set of documents in one snapshot."""
+        if not doc_ids:
+            return {"chunks": [], "tables": [], "toc_nodes": []}
+        placeholders = ", ".join("?" for _ in doc_ids)
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN")
+            chunks = conn.execute(
+                f"""
+                SELECT doc_id, page, source_type, COUNT(*) AS count
+                FROM chunks WHERE doc_id IN ({placeholders})
+                GROUP BY doc_id, page, source_type
+                """, doc_ids,
+            ).fetchall()
+            tables = conn.execute(
+                f"""
+                SELECT doc_id, page, COUNT(*) AS count
+                FROM extracted_tables WHERE doc_id IN ({placeholders})
+                GROUP BY doc_id, page
+                """, doc_ids,
+            ).fetchall()
+            nodes = conn.execute(
+                f"""
+                SELECT node_id, doc_id, parent_id, title, start_page, end_page
+                FROM toc_nodes WHERE doc_id IN ({placeholders})
+                ORDER BY doc_id, start_page, level, node_id
+                """, doc_ids,
+            ).fetchall()
+        return {
+            "chunks": [dict(row) for row in chunks],
+            "tables": [dict(row) for row in tables],
+            "toc_nodes": [dict(row) for row in nodes],
+        }
+
+    def get_section_citation_chunks(
+        self, pages: list[tuple[str, int]],
+    ) -> dict[tuple[str, int], dict[str, Any]]:
+        """Find one real citation anchor on each requested section's starting page."""
+        anchors = {}
+        with closing(self._connect()) as conn:
+            for doc_id, page in sorted(set(pages)):
+                row = conn.execute(
+                    """
+                    SELECT source_type, confidence, bbox_json, unit_scale, section,
+                           SUBSTR(content, 1, 240) AS quote
+                    FROM chunks WHERE doc_id = ? AND page = ? AND TRIM(content) <> ''
+                    ORDER BY CASE source_type WHEN 'text' THEN 0 WHEN 'ocr' THEN 1 ELSE 2 END,
+                             bbox_json IS NULL, chunk_id
+                    LIMIT 1
+                    """,
+                    (doc_id, page),
+                ).fetchone()
+                if row is not None:
+                    anchor = dict(row)
+                    anchor["bbox"] = _load_json(anchor.pop("bbox_json"), None)
+                    anchors[(doc_id, page)] = anchor
+        return anchors
+
+    def list_toc_nodes(
+        self, workspace_id: str | None = None, doc_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[str] = []
+        if workspace_id is not None:
+            clauses.append("d.workspace_id = ?")
+            params.append(workspace_id)
+        if doc_id is not None:
+            clauses.append("d.doc_id = ?")
+            params.append(doc_id)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"""
+                SELECT n.*, d.filename, d.company, d.fiscal_year,
+                       (SELECT COUNT(*) FROM chunks c
+                        WHERE c.doc_id = n.doc_id AND c.page BETWEEN n.start_page AND n.end_page)
+                        AS chunk_count
+                FROM toc_nodes n
+                JOIN documents d ON d.doc_id = n.doc_id
+                {where_sql}
+                ORDER BY d.doc_id, n.start_page, n.level, n.node_id
+                """,
+                params,
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -497,6 +783,38 @@ class AuditStore:
                 "rows": _load_json(row["rows_json"], []),
                 "numeric_rows": _load_json(row["numeric_rows_json"], []),
                 "markdown": row["markdown"],
+                "bbox": _load_json(row["bbox_json"], None),
+            }
+            for row in rows
+        ]
+
+    def list_tables_for_documents(self, doc_ids: list[str]) -> list[dict[str, Any]]:
+        """Return extracted tables across multiple documents in deterministic order."""
+        if not doc_ids:
+            return []
+        placeholders = ", ".join("?" for _ in doc_ids)
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"""
+                SELECT table_id, doc_id, page, section, caption, unit_scale,
+                       headers_json, rows_json, numeric_rows_json, bbox_json
+                FROM extracted_tables
+                WHERE doc_id IN ({placeholders})
+                ORDER BY doc_id ASC, page ASC, table_id ASC
+                """,
+                list(doc_ids),
+            ).fetchall()
+        return [
+            {
+                "table_id": row["table_id"],
+                "doc_id": row["doc_id"],
+                "page": row["page"],
+                "section": row["section"],
+                "caption": row["caption"],
+                "unit_scale": row["unit_scale"],
+                "headers": _load_json(row["headers_json"], []),
+                "rows": _load_json(row["rows_json"], []),
+                "numeric_rows": _load_json(row["numeric_rows_json"], []),
                 "bbox": _load_json(row["bbox_json"], None),
             }
             for row in rows
@@ -638,17 +956,113 @@ class AuditStore:
                 """,
                 (run_id,),
             ).fetchone()
-        if row is None:
-            return None
-        return {
-            "run_id": row["run_id"],
-            "created_at": row["created_at"],
-            "question": row["question"],
-            "filters": _load_json(row["filters_json"], {}),
-            "verdict": row["verdict"],
-            "response": _load_json(row["response_json"], {}),
-            "latency_ms": row["latency_ms"],
-        }
+        return _audit_log_record(row) if row is not None else None
+
+    def list_audit_logs(
+        self, workspace_id: str | None = None, verdict: str | None = None, limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if workspace_id is not None:
+            clauses.append("""
+                (json_extract(a.filters_json, '$.workspace_id') = ? OR (
+                    json_extract(a.filters_json, '$.workspace_id') IS NULL AND (
+                        EXISTS (
+                            SELECT 1
+                            FROM json_each(a.response_json, '$.citations') citation
+                            JOIN documents d ON d.doc_id = CASE WHEN citation.type = 'object'
+                                THEN json_extract(citation.value, '$.doc_id') END
+                            WHERE d.workspace_id = ?
+                        )
+                        OR EXISTS (
+                            SELECT 1
+                            FROM json_each(
+                                CASE WHEN json_type(a.filters_json, '$.doc_ids') = 'array'
+                                     THEN a.filters_json ELSE '{}' END,
+                                '$.doc_ids'
+                            ) filter_doc
+                            JOIN documents d ON d.doc_id = CASE WHEN filter_doc.type = 'text'
+                                THEN filter_doc.value END
+                            WHERE d.workspace_id = ?
+                        )
+                    )
+                ))
+            """)
+            params.extend((workspace_id, workspace_id, workspace_id))
+        if verdict is not None:
+            clauses.append("a.verdict = ?")
+            params.append(verdict)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(0, limit))
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"""
+                SELECT a.* FROM audit_logs a
+                {where_sql}
+                ORDER BY a.created_at DESC, a.run_id DESC
+                LIMIT ?
+                """,
+                params,
+            ).fetchall()
+        return [_audit_log_record(row) for row in rows]
+
+    def list_threads(self, workspace_id: str | None = None) -> list[dict[str, Any]]:
+        where_sql = "WHERE workspace_id = ?" if workspace_id is not None else ""
+        params = (workspace_id,) if workspace_id is not None else ()
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"SELECT * FROM chat_threads {where_sql} ORDER BY updated_at DESC, thread_id ASC",
+                params,
+            ).fetchall()
+        return [_thread_record(row) for row in rows]
+
+    def upsert_thread(self, thread: dict[str, Any]) -> dict[str, Any]:
+        with closing(self._connect()) as conn, conn:
+            row = conn.execute(
+                """
+                INSERT INTO chat_threads (
+                    thread_id, workspace_id, title, scope_label, company, starred, updated_at, messages_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(thread_id) DO UPDATE SET
+                    workspace_id = excluded.workspace_id,
+                    title = excluded.title,
+                    scope_label = excluded.scope_label,
+                    company = excluded.company,
+                    starred = excluded.starred,
+                    updated_at = excluded.updated_at,
+                    messages_json = excluded.messages_json
+                RETURNING *
+                """,
+                (
+                    thread["thread_id"], thread["workspace_id"], thread["title"],
+                    thread.get("scope_label", ""), thread.get("company", ""),
+                    thread.get("starred", False), thread.get("updated_at") or _utc_now_iso(),
+                    json.dumps(thread.get("messages", [])),
+                ),
+            ).fetchone()
+        return _thread_record(row)
+
+    def update_thread(self, thread_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
+        messages = patch.get("messages")
+        with closing(self._connect()) as conn, conn:
+            row = conn.execute(
+                """
+                UPDATE chat_threads SET title = COALESCE(?, title), starred = COALESCE(?, starred),
+                    updated_at = COALESCE(?, updated_at), messages_json = COALESCE(?, messages_json)
+                WHERE thread_id = ?
+                RETURNING *
+                """,
+                (
+                    patch.get("title"), patch.get("starred"), patch.get("updated_at"),
+                    json.dumps(messages) if messages is not None else None, thread_id,
+                ),
+            ).fetchone()
+        return _thread_record(row) if row is not None else None
+
+    def delete_thread(self, thread_id: str) -> bool:
+        with closing(self._connect()) as conn, conn:
+            deleted = conn.execute("DELETE FROM chat_threads WHERE thread_id = ?", (thread_id,))
+        return deleted.rowcount > 0
 
     @staticmethod
     def format_audit_log_markdown(log: dict[str, Any]) -> str:

@@ -14,6 +14,7 @@ ConfidenceTag = Literal["EXTRACTED", "INFERRED", "AMBIGUOUS"]
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _CURRENCY_SYMBOLS = frozenset({"$", "€", "£"})
+_DASH_OR_EMPTY = frozenset({"", "—", "-", "–"})
 
 
 class TOCNode(BaseModel):
@@ -110,30 +111,69 @@ def table_to_markdown(headers: list[str], rows: list[list[str]]) -> str:
 
 
 def _clean_sec_columns(rows: list[list[str]]) -> list[list[str]]:
-    """Merge SEC currency-symbol columns into their following value column and drop empty spacers."""
+    """Merge standalone ')' and SEC currency-symbol columns, and drop empty spacers."""
     max_cols = max((len(r) for r in rows), default=0)
     if max_cols == 0:
         return rows
     padded = [r + [""] * (max_cols - len(r)) for r in rows]
 
-    merged: list[list[str]] = [[] for _ in padded]
+    # Drop completely empty spacer columns first so adjacent merges see true neighbors.
+    non_empty_cols = [col for col in range(max_cols) if any(r[col] for r in padded)]
+    if not non_empty_cols:
+        return []
+    working = [[r[col] for col in non_empty_cols] for r in padded]
+
+    # Pass 1: merge standalone closing-paren ')' columns into preceding unclosed '(' cells.
+    width = len(working[0])
+    paren_merged: list[list[str]] = [[] for _ in working]
     c = 0
-    while c < max_cols:
-        if c + 1 < max_cols:
-            has_currency = any(r[c] in _CURRENCY_SYMBOLS for r in padded)
-            can_merge = has_currency and all(
-                r[c] in _CURRENCY_SYMBOLS or r[c] == "" or r[c + 1] == ""
-                for r in padded
+    while c < width:
+        if c + 1 < width:
+            has_rparen = any(r[c + 1] == ")" for r in working)
+            can_merge_paren = has_rparen and all(
+                r[c + 1] in ("", ")")
+                and (r[c + 1] != ")" or ("(" in r[c] and not r[c].endswith(")")))
+                for r in working
             )
-            if can_merge:
-                for i, r in enumerate(padded):
-                    if r[c] in _CURRENCY_SYMBOLS:
-                        merged[i].append(f"{r[c]}{r[c + 1]}")
+            if can_merge_paren:
+                for i, r in enumerate(working):
+                    if r[c + 1] == ")":
+                        paren_merged[i].append(f"{r[c]})")
                     else:
-                        merged[i].append(r[c] or r[c + 1])
+                        paren_merged[i].append(r[c])
                 c += 2
                 continue
-        for i, r in enumerate(padded):
+        for i, r in enumerate(working):
+            paren_merged[i].append(r[c])
+        c += 1
+
+    # Pass 2: merge currency-symbol columns into their following value column,
+    # tolerating dashes ('—'/'-'/'–') and blanks in the currency column.
+    width = len(paren_merged[0])
+    merged: list[list[str]] = [[] for _ in paren_merged]
+    c = 0
+    while c < width:
+        if c + 1 < width:
+            has_currency = any(r[c] in _CURRENCY_SYMBOLS for r in paren_merged)
+            can_merge = has_currency and all(
+                r[c] in _CURRENCY_SYMBOLS
+                or r[c] == ""
+                or r[c + 1] == ""
+                or (r[c] in _DASH_OR_EMPTY and r[c + 1] in _DASH_OR_EMPTY)
+                for r in paren_merged
+            )
+            if can_merge:
+                for i, r in enumerate(paren_merged):
+                    left, right = r[c], r[c + 1]
+                    if left in _CURRENCY_SYMBOLS:
+                        merged[i].append(f"{left}{right}")
+                    elif left in _DASH_OR_EMPTY and right not in _DASH_OR_EMPTY:
+                        merged[i].append(right)
+                    else:
+                        merged[i].append(left or right)
+                c += 2
+                continue
+        for i, r in enumerate(paren_merged):
             merged[i].append(r[c])
         c += 1
 

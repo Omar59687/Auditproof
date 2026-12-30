@@ -42,7 +42,7 @@ export function AuditProofMark({
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-[5px] bg-[var(--accent-primary)] text-white ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-[5px] bg-[var(--accent-primary)] text-primary-foreground ${className}`}
       style={{ width: size, height: size }}
       aria-hidden="true"
     >

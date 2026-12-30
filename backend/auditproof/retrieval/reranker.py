@@ -58,6 +58,14 @@ def _build_flashrank_ranker(flashrank_mod: Any, model_name: str, cache_dir: Path
     return _CompatRanker(model_name=model_name, cache_dir=str(cache_dir))
 
 
+def _passage_label(chunk: dict[str, Any]) -> str:
+    """Return a company label prefix for FlashRank, skipping generic workspace names."""
+    label = str(chunk.get("display_name") or chunk.get("company") or "").strip()
+    if not label or label.lower() == "default workspace":
+        return ""
+    return f"{label}\n"
+
+
 def make_flashrank_reranker(
     cache_dir: Path,
     model_name: str = "ms-marco-MiniLM-L-12-v2",
@@ -82,7 +90,7 @@ def make_flashrank_reranker(
                 {
                     "id": str(c["chunk_id"]),
                     "text": (
-                        (f"{c['company']}\n" if c.get("company") else "")
+                        _passage_label(c)
                         + f"{c.get('section') or ''}\n{c.get('content') or ''}"
                     )[:_MAX_PASSAGE_CHARS],
                 }

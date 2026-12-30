@@ -249,6 +249,7 @@ def test_preferred_source_types() -> None:
     assert preferred_source_types("QUANT") == ["table"]
     assert preferred_source_types("NARRATIVE") == ["text", "ocr"]
     assert preferred_source_types("MIXED") is None
+    assert preferred_source_types("EXPLORATORY") is None
 
 
 def test_extract_footnote_references() -> None:

@@ -15,6 +15,8 @@ build/
 
 # Project Data & Local Workspaces (kept locally, not committed to git)
 data/raw_pdfs/
+data/pdfs/
+data/logs/
 data/parsed/
 data/vectors/
 data/models/

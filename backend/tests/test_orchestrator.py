@@ -6,14 +6,18 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from auditproof.engine.orchestrator import (
     ABSTENTION_ANSWER,
     AuditOrchestrator,
+    ConversationTurn,
     QueryFilters,
     QueryRequest,
     QueryResponse,
     _ORCHESTRATOR_SYSTEM_PROMPT,
     _format_evidence_chunks,
+    _should_rewrite_followup,
 )
 from auditproof.storage.db import AuditStore
 from auditproof.verifier.deterministic import Citation, EvidenceChunk
@@ -35,6 +39,7 @@ class FakeLLMClient:
         self.settings = FakeSettings()
         self._responses = list(responses)
         self.prompts: list[str] = []
+        self.system_prompts: list[str | None] = []
 
     def complete(
         self,
@@ -45,6 +50,7 @@ class FakeLLMClient:
         temperature: float = 0.0,
     ) -> str:
         self.prompts.append(prompt)
+        self.system_prompts.append(system_prompt)
         if not self._responses:
             raise AssertionError("FakeLLMClient ran out of queued responses.")
         return self._responses.pop(0)
@@ -606,6 +612,41 @@ def test_prompt_clarity_negative_answer_and_bottom_reminder(tmp_path: Path) -> N
     assert prompt.index("EVIDENCE CHUNKS:") < prompt.index("REMINDER — Answer ONLY the question above using valid JSON:")
 
 
+@pytest.mark.parametrize("diagram_requested", [False, True])
+def test_diagram_guidance_only_in_requested_draft_and_repair(
+    tmp_path: Path, diagram_requested: bool
+) -> None:
+    store = _seed_apple_store(tmp_path)
+    llm = FakeLLMClient(["Invalid JSON", '{"abstain": true, "reason": "insufficient evidence"}'])
+    orchestrator = AuditOrchestrator(store=store, llm_client=llm, max_repair_attempts=1)
+    question = "What were Apple's total net sales in FY2023?"
+    if diagram_requested:
+        question += " Show them in a Mermaid flowchart."
+
+    orchestrator.run(
+        QueryRequest(question=question, filters=QueryFilters(company="Apple Inc.", fiscal_years=[2023]))
+    )
+
+    assert llm.system_prompts == [_ORCHESTRATOR_SYSTEM_PROMPT] * 2
+    assert "mermaid" not in _ORCHESTRATOR_SYSTEM_PROMPT.lower()
+    for prompt in llm.prompts:
+        assert ("DIAGRAM REQUESTED" in prompt) is diagram_requested
+        if diagram_requested:
+            assert "typically 6 to 20 nodes" in prompt
+            assert "include every category/branch explicitly requested by the user" in prompt
+            assert 'separate JSON field "mermaid"' in prompt
+
+
+def test_system_prompt_distinguishes_decimal_ratio_and_percentage_share() -> None:
+    prompt = _ORCHESTRATOR_SYSTEM_PROMPT
+
+    assert "`ratio(a, b)` returns the decimal `a / b`" in prompt
+    assert "percentage share" in prompt
+    assert "`(part / total) * 100`" in prompt and "`margin(part, total)`" in prompt
+    assert '`unit: "%"`' in prompt
+    assert "`{{math_1}}`" in prompt
+
+
 def test_repair_retries_once_on_parse_failure_and_verifies(tmp_path: Path) -> None:
     store = _seed_apple_store(tmp_path)
     llm = FakeLLMClient(
@@ -635,6 +676,7 @@ def test_repair_retries_once_on_parse_failure_and_verifies(tmp_path: Path) -> No
     )
     assert resp.verdict == "VERIFIED"
     assert len(llm.prompts) == 3  # initial + 1 repair + stage2
+    assert resp.metrics.debug_trace["repair_attempts"] == 1
 
 
 def test_repair_retries_once_on_stage1_citation_mismatch_and_verifies(tmp_path: Path) -> None:
@@ -841,6 +883,7 @@ def test_repair_falls_back_to_original_checks_when_retry_exhausted_or_invalid(tm
     assert resp2.verdict == "ABSTAINED"
     assert resp2.abstention_reason is not None and "numeric_grounding" in resp2.abstention_reason
     assert len(llm_bad_retry.prompts) == 2
+    assert resp2.metrics.debug_trace["repair_attempts"] == 1
 
 
 def test_math_inputs_sanitizes_metadata_and_formatted_numbers(tmp_path: Path) -> None:
@@ -1013,10 +1056,10 @@ def test_prompt_clarity_empty_math_calls_and_eval_error_retry(tmp_path: Path) ->
     assert "math_sandbox" in llm.prompts[1]
 
 
-def test_default_evidence_budget_is_10000_chars() -> None:
+def test_default_evidence_budget_is_14000_chars() -> None:
     from auditproof.engine.orchestrator import _MAX_EVIDENCE_CHARS
 
-    assert _MAX_EVIDENCE_CHARS == 10000
+    assert _MAX_EVIDENCE_CHARS == 14000
     chunks = [
         {
             "chunk_id": f"c_{i}",
@@ -1025,12 +1068,12 @@ def test_default_evidence_budget_is_10000_chars() -> None:
             "section": "MD&A",
             "source_type": "text",
             "unit_scale": "unknown",
-            "content": "X" * 3500,
+            "content": "X" * 4000,
         }
-        for i in range(1, 5)
+        for i in range(1, 6)
     ]
     formatted = _format_evidence_chunks(chunks)
-    assert len(formatted) <= 10000
+    assert len(formatted) <= 14000
 
 
 def test_system_prompt_forbids_untraced_intermediate_numbers() -> None:
@@ -2803,4 +2846,434 @@ def test_substitute_math_placeholders_deduplicates_units() -> None:
         _substitute_math_placeholders("Sales grew by {{math_4}} YoY.", steps)
         == "Sales grew by 5.20% YoY."
     )
+
+
+def test_followup_rewrite_skips_when_empty_history_or_self_contained(tmp_path: Path) -> None:
+    store = _seed_apple_store(tmp_path)
+    llm = FakeLLMClient(
+        [
+            json.dumps(
+                {
+                    "answer": "Apple's total net sales were $383,285 million in FY2023 [L1].",
+                    "line_ids": ["L1"],
+                    "math_calls": [],
+                }
+            ),
+            json.dumps({"supported": True, "reason": "Supported."}),
+        ]
+    )
+    orch = AuditOrchestrator(store=store, llm_client=llm)
+    resp = orch.run(
+        QueryRequest(
+            question="What were Apple's total net sales in FY2023?",
+            filters=QueryFilters(company="Apple Inc.", fiscal_years=[2023]),
+            conversation_history=[
+                ConversationTurn(role="user", content="Hello"),
+                ConversationTurn(role="assistant", content="Hi, how can I help with the filing?"),
+            ],
+        )
+    )
+    assert resp.verdict == "VERIFIED"
+    # Exactly 2 calls: generation + Stage-2 entailment (0 rewrite calls!)
+    assert len(llm.prompts) == 2
+
+
+def test_followup_rewrite_redacts_assistant_numbers_and_preserves_original_audit_question(
+    tmp_path: Path,
+) -> None:
+    store = _seed_apple_store(tmp_path)
+    retrieved_queries: list[str] = []
+
+    def _retriever(query: str, **kw: Any) -> list[dict[str, Any]]:
+        retrieved_queries.append(query)
+        return store.search_bm25("Total net sales", company=kw.get("company"), fiscal_years=kw.get("fiscal_years"), doc_ids=kw.get("doc_ids"), limit=kw.get("limit", 8))
+
+    history = []
+    for i in range(4):
+        history.extend([
+            ConversationTurn(role="user", content=f"turn {i} " + ("x" * 500)),
+            ConversationTurn(role="assistant", content="The filing describes operating segments."),
+        ])
+    history.extend([
+        ConversationTurn(role="user", content="What were Apple's total net sales in FY2023?"),
+        ConversationTurn(
+            role="assistant",
+            content="Apple reported total net sales of $999,888 million (+12.34%) in Form 10-K " + ("y" * 500),
+        ),
+    ])
+
+    llm = FakeLLMClient(
+        [
+            # 1. Rewrite call
+            json.dumps({"standalone_question": "What were Apple's total net sales in FY2023?"}),
+            # 2. Generation call
+            json.dumps(
+                {
+                    "answer": "Apple's total net sales were $383,285 million in FY2023 [L1].",
+                    "line_ids": ["L1"],
+                    "math_calls": [],
+                }
+            ),
+            # 3. Stage-2 entailment call
+            json.dumps({"supported": True, "reason": "Matches FY2023 table figure."}),
+        ]
+    )
+    orch = AuditOrchestrator(store=store, llm_client=llm, retriever_fn=_retriever)
+    original_q = "What about 2023?"
+    resp = orch.run(
+        QueryRequest(
+            question=original_q,
+            filters=QueryFilters(company="Apple Inc.", fiscal_years=[2023]),
+            conversation_history=history,
+        )
+    )
+    assert resp.verdict == "VERIFIED"
+    assert len(llm.prompts) == 3
+
+    rewrite_prompt = llm.prompts[0]
+    # Redaction & bounds: unverified numbers from assistant turn NEVER enter rewrite prompt
+    assert "999,888" not in rewrite_prompt
+    assert "12.34" not in rewrite_prompt
+    assert "[figure]" in rewrite_prompt
+    assert "Form 10-K" in rewrite_prompt
+    # Older turns beyond last 6 must be dropped
+    assert "turn 0 " not in rewrite_prompt
+    assert "turn 1 " not in rewrite_prompt
+    assert "turn 2 " in rewrite_prompt
+    # Each turn truncated to 400 chars
+    assert "y" * 401 not in rewrite_prompt
+
+    # Standalone question used for retrieval, generation prompt, and Stage-2
+    standalone = "What were Apple's total net sales in FY2023?"
+    assert retrieved_queries == [standalone]
+    assert standalone in llm.prompts[1]
+    assert standalone in llm.prompts[2]
+    assert resp.metrics.effective_question == standalone
+    assert resp.metrics.debug_trace == {
+        "original_question": original_q,
+        "effective_question": standalone,
+        "rewritten": True,
+        "retrieved_chunk_ids": ["aapl_2023_10k_p31_t1"],
+        "repair_attempts": 0,
+    }
+
+    # Original user question persisted in audit_logs
+    logged = store.get_audit_log(resp.run_id)
+    assert logged is not None
+    assert logged["question"] == original_q
+    assert logged["response"]["metrics"] == resp.metrics.model_dump()
+
+
+def test_followup_rewrite_falls_back_cleanly_and_never_grounds_history_numbers(
+    tmp_path: Path,
+) -> None:
+    store = _seed_apple_store(tmp_path)
+    llm = FakeLLMClient(
+        [
+            # Rewrite returns invalid JSON -> falls back to original question
+            "not json",
+            # Generation tries to cite a hallucinated figure from conversation_history
+            json.dumps(
+                {
+                    "answer": "Apple's total net sales were $777,777 million [L1].",
+                    "line_ids": ["L1"],
+                    "math_calls": [],
+                }
+            ),
+        ]
+    )
+    orch = AuditOrchestrator(store=store, llm_client=llm, max_repair_attempts=0)
+    resp = orch.run(
+        QueryRequest(
+            question="And its sales?",
+            filters=QueryFilters(company="Apple Inc.", fiscal_years=[2023]),
+            conversation_history=[
+                ConversationTurn(role="user", content="What are Apple's total net sales?"),
+                ConversationTurn(
+                    role="assistant",
+                    content="Earlier unverified claim: $777,777 million.",
+                )
+            ],
+        )
+    )
+    assert resp.verdict == "ABSTAINED"
+    assert resp.abstention_reason is not None
+    assert "numeric_grounding" in resp.abstention_reason
+    assert "And its sales?" in llm.prompts[1]
+
+
+@pytest.mark.parametrize(
+    ("question", "rewrite"),
+    [
+        ("What about 2023?", True),
+        ("FY2023?", True),
+        ("Net income?", True),
+        ("And net income?", True),
+        ("What was its operating margin?", True),
+        ("What was its GAAP operating margin?", True),
+        ("Compare that to the prior year", True),
+        ("Can you break those down by region?", True),
+        ("NVIDIA's operating margin?", False),
+        ("How did Tesla report its revenue?", False),
+        ("What is its MFIC debt ratio?", False),
+        ("Apple revenue?", False),
+        ("List the main risks.", False),
+        ("What was the revenue that Apple reported during its most recent audited fiscal year?", False),
+        ("Give me some shocking news in this PDF and show me where they are.", False),
+    ],
+)
+def test_followup_rewrite_only_for_elliptic_questions(question: str, rewrite: bool) -> None:
+    assert _should_rewrite_followup(question) is rewrite
+
+
+def test_nvidia_mermaid_generation_ignores_prior_abstention(tmp_path: Path) -> None:
+    question = (
+        "Draw a Mermaid flowchart for NVIDIA's FY 2024 annual report showing its 2 Operating "
+        "Segments, their main products, and the markets they serve. Include each segment's "
+        "revenue and cite the exact pages in the filing supporting the diagram."
+    )
+    assert len(question.split()) == 38
+    assert not _should_rewrite_followup(question)
+    store = AuditStore(tmp_path / "nvidia.db")
+    store.upsert_document(
+        doc={
+            "doc_id": "nvidia_2024", "filename": "nvidia.pdf", "company": "NVIDIA",
+            "fiscal_year": 2024, "doc_type": "10-K", "page_count": 25,
+        },
+        toc_nodes=[],
+        chunks=[{
+            "chunk_id": "nvidia_segments", "page": 20, "section": "Segment Information",
+            "source_type": "text", "confidence": "EXTRACTED", "bbox": [1, 2, 3, 4],
+            "content": "Our operating segments are Compute & Networking and Graphics.",
+        }],
+        tables=[],
+    )
+    llm = FakeLLMClient([
+        json.dumps({
+            "answer": "The segments are Compute & Networking and Graphics [L1].",
+            "mermaid": 'flowchart LR\n  A["NVIDIA"] --> B["Compute & Networking"]\n  A --> C["Graphics"]',
+            "line_ids": ["L1"],
+            "math_calls": [],
+        }),
+        json.dumps({"supported": True, "reason": "Both segments are named."}),
+    ])
+    response = AuditOrchestrator(store=store, llm_client=llm).run(QueryRequest(
+        question=question,
+        conversation_history=[
+            ConversationTurn(role="user", content="What does NVIDIA report in its annual filing?"),
+            ConversationTurn(role="assistant", content="NVIDIA reports operating segment information."),
+            ConversationTurn(role="user", content="What is NVIDIA's FY 2027 Blackwell revenue?"),
+            ConversationTurn(role="assistant", content=ABSTENTION_ANSWER),
+        ],
+    ))
+
+    assert response.verdict == "VERIFIED", response.abstention_reason
+    assert "```mermaid" in response.answer
+    assert len(llm.prompts) == 2
+    assert "DIAGRAM REQUESTED" in llm.prompts[0]
+    assert all("2027" not in prompt for prompt in llm.prompts)
+    assert response.metrics.effective_question is None
+    assert response.metrics.debug_trace["effective_question"] == question
+    assert response.metrics.debug_trace["rewritten"] is False
+
+
+@pytest.mark.parametrize(
+    ("question", "rewrite"),
+    [
+        ("What about 2024?", "What was NVIDIA's Blackwell revenue in FY2027?"),
+        ("What about FY2024?", "What was its revenue in FY2024 compared with 2027?"),
+        ("What about 2024?", "What was NVIDIA's Blackwell revenue?"),
+        ("Compare that in a Mermaid diagram", "Compare NVIDIA's two operating segments."),
+        ("And in a diagram?", "Show the segment data in a list."),
+        ("And in a flowchart?", "Summarize Apple's operating segments."),
+    ],
+)
+def test_followup_rewrite_preserves_explicit_years_and_diagram_requests(
+    tmp_path: Path, question: str, rewrite: str,
+) -> None:
+    llm = FakeLLMClient([json.dumps({"standalone_question": rewrite})])
+    orch = AuditOrchestrator(store=_seed_apple_store(tmp_path), llm_client=llm)
+    history = [
+        ConversationTurn(role="user", content="What about the prior year?"),
+        ConversationTurn(role="assistant", content="Apple reports net sales in its annual filing."),
+    ]
+
+    assert orch._rewrite_followup_question(question, history) == question
+    assert len(llm.prompts) == 1
+
+
+def test_followup_ignores_refused_pairs_and_orphan_turns_on_abstention(tmp_path: Path) -> None:
+    store = _seed_apple_store(tmp_path)
+    question = "What about 2023?"
+    standalone = "What was Apple's net income in FY2023?"
+    llm = FakeLLMClient([json.dumps({"standalone_question": standalone})])
+    response = AuditOrchestrator(
+        store=store, llm_client=llm, retriever_fn=lambda *args, **kwargs: [],
+    ).run(QueryRequest(
+        question=question,
+        conversation_history=[
+            ConversationTurn(role="assistant", content="Orphan assistant."),
+            ConversationTurn(role="user", content="What was Apple's net income in FY2022?"),
+            ConversationTurn(role="assistant", content="Apple reported net income."),
+            ConversationTurn(role="user", content="What was NVIDIA's FY 2027 Blackwell revenue?"),
+            ConversationTurn(role="assistant", content=ABSTENTION_ANSWER),
+            ConversationTurn(role="user", content="What was Apple's FY 2030 cloud revenue?"),
+            ConversationTurn(role="assistant", content="I cannot answer that from the available evidence."),
+            ConversationTurn(role="user", content="Orphan user asking about FY 2040."),
+        ],
+    ))
+
+    assert len(llm.prompts) == 1
+    prompt = llm.prompts[0]
+    assert "Apple's net income in FY2022" in prompt
+    assert "Apple reported net income." in prompt
+    assert all(fragment not in prompt for fragment in ("Orphan", "Blackwell", "2030", "2040"))
+    assert response.verdict == "ABSTAINED"
+    assert response.metrics.effective_question == standalone
+    assert response.metrics.debug_trace == {
+        "original_question": question,
+        "effective_question": standalone,
+        "rewritten": True,
+        "retrieved_chunk_ids": [],
+        "repair_attempts": 0,
+    }
+    logged = store.get_audit_log(response.run_id)
+    assert logged["response"]["metrics"] == response.metrics.model_dump()
+
+
+def test_followup_skips_rewriter_when_history_has_no_complete_answer(tmp_path: Path) -> None:
+    llm = FakeLLMClient([])
+    orch = AuditOrchestrator(store=_seed_apple_store(tmp_path), llm_client=llm)
+    history = [
+        ConversationTurn(role="user", content="What was revenue in FY2030?"),
+        ConversationTurn(role="assistant", content="The filing provides insufficient evidence."),
+        ConversationTurn(role="user", content="What were FY2040 exports?"),
+    ]
+
+    assert orch._rewrite_followup_question("And net income?", history) == "And net income?"
+    assert llm.prompts == []
+
+
+def test_api_ingest_infers_cover_metadata_only_when_omitted_or_stem(tmp_path: Path) -> None:
+    import pymupdf
+    from fastapi.testclient import TestClient
+    from auditproof.api import create_app
+    from auditproof.config import Settings
+
+    def _make_cover_pdf(text: str) -> bytes:
+        doc = pymupdf.open()
+        page = doc.new_page()
+        page.insert_text((72, 72), text, fontsize=11)
+        data = doc.tobytes()
+        doc.close()
+        return data
+
+    cover_10q = (
+        "UNITED STATES SECURITIES AND EXCHANGE COMMISSION\n"
+        "FORM 10-Q\n"
+        "QUARTERLY REPORT PURSUANT TO SECTION 13 OR 15(d)\n"
+        "For the quarterly period ended June 30, 2025\n\n"
+        "Tesla, Inc.\n"
+        "(Exact name of registrant as specified in its charter)\n"
+    )
+    pdf_bytes = _make_cover_pdf(cover_10q)
+
+    settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path / "data",
+        enable_ocr=False,
+        enable_vision=False,
+        enable_reranker=False,
+    )
+    fake_llm = FakeLLMClient([])
+    app = create_app(settings=settings, llm_client=fake_llm)
+    client = TestClient(app)
+
+    # 1. Omitted company & doc_type -> inferred from cover text
+    r1 = client.post(
+        "/api/v1/documents/ingest",
+        files={"file": ("tsla-20250630.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert r1.status_code == 201, r1.text
+    assert r1.json()["company"] == "Tesla, Inc."
+    assert r1.json()["doc_type"] == "10-Q"
+
+    # 2. Company equals filename stem -> replaced with cleaner cover registrant name
+    r2 = client.post(
+        "/api/v1/documents/ingest",
+        files={"file": ("tsla-20250630-gen.pdf", pdf_bytes, "application/pdf")},
+        data={"company": "tsla-20250630-gen"},
+    )
+    assert r2.status_code == 201, r2.text
+    assert r2.json()["company"] == "Tesla, Inc."
+    assert r2.json()["doc_type"] == "10-Q"
+
+    # 3. Explicit user-supplied company & doc_type -> strictly preserved untouched
+    r3 = client.post(
+        "/api/v1/documents/ingest",
+        files={"file": ("tsla-explicit.pdf", pdf_bytes, "application/pdf")},
+        data={"company": "Custom Name LLC", "doc_type": "audit_report"},
+    )
+    assert r3.status_code == 201, r3.text
+    assert r3.json()["company"] == "Custom Name LLC"
+    assert r3.json()["doc_type"] == "audit_report"
+
+
+def test_api_query_forwards_conversation_history(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+    from auditproof.api import create_app
+    from auditproof.config import Settings
+
+    settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path / "data",
+        enable_ocr=False,
+        enable_vision=False,
+        enable_reranker=False,
+    )
+    fake_llm = FakeLLMClient(
+        [json.dumps({"standalone_question": "What was revenue in 2024?"})]
+    )
+    app = create_app(settings=settings, llm_client=fake_llm)
+    client = TestClient(app)
+
+    resp = client.post(
+        "/api/v1/query",
+        json={
+            "question": "What about 2024?",
+            "conversation_history": [
+                {"role": "user", "content": "What was revenue in 2023?"},
+                {"role": "assistant", "content": "Revenue was $100 million."},
+            ],
+        },
+    )
+    assert resp.status_code == 200
+    result = resp.json()
+    assert result["verdict"] == "ABSTAINED"
+    assert result["metrics"]["query_route"] == "QUANT"
+    assert result["metrics"]["effective_question"] == "What was revenue in 2024?"
+    assert result["metrics"]["debug_trace"] == {
+        "original_question": "What about 2024?",
+        "effective_question": "What was revenue in 2024?",
+        "rewritten": True,
+        "retrieved_chunk_ids": [],
+        "repair_attempts": 0,
+    }
+    audit_log = client.get(f"/api/v1/audit-logs/{result['run_id']}")
+    assert audit_log.status_code == 200
+    assert audit_log.json()["response"]["metrics"] == result["metrics"]
+
+    exploratory_resp = client.post(
+        "/api/v1/query",
+        json={"question": "What stands out in this PDF?"},
+    )
+    assert exploratory_resp.status_code == 200
+    exploratory_metrics = exploratory_resp.json()["metrics"]
+    assert exploratory_metrics["query_route"] == "EXPLORATORY"
+    assert exploratory_metrics["effective_question"] is None
+    assert exploratory_metrics["debug_trace"]["rewritten"] is False
+    assert len(fake_llm.prompts) == 1
+    assert "What was revenue in 2023?" in fake_llm.prompts[0]
+    assert "100" not in fake_llm.prompts[0]
+    assert "[figure]" in fake_llm.prompts[0]
 
