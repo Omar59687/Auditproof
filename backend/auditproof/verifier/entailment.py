@@ -55,6 +55,11 @@ _ENTAILMENT_SYSTEM_PROMPT = (
     "Reject (supported: false) if the draft answer claims the requested figure, geography, "
     "or year is not provided or not disclosed in the evidence (missing information must "
     "trigger abstention, not a verified answer). "
+    "REJECT (supported: false) if the draft answer conflates or substitutes a different "
+    "financial concept, compensation type, line item, or subject population than what the "
+    "cited text actually describes (for example: treating an executive's sign-on bonus as "
+    "severance pay per departing mid-level manager, or treating a single contract/subsidiary "
+    "figure as a company-wide figure). "
     "If the draft answer is written in another language (such as Arabic) and faithfully "
     "translates the cited English evidence while keeping all numbers, dates, and entities "
     "accurate, mark supported: true; still reject any invented, contradicted, or distorted claims. "
@@ -282,7 +287,10 @@ def verify_stage2_entailment(
         "ARE strictly supported.\n"
         "Reject (supported: false) if the draft answer claims the requested figure, geography, "
         "or year is not provided or not disclosed in the evidence (missing information must "
-        "trigger abstention, not a verified answer).\n"
+        "trigger abstention, not a verified answer). Also REJECT (supported: false) if the draft "
+        "answer substitutes a different financial concept, compensation type, line item, or "
+        "population than what CITED EVIDENCE actually states (e.g., calling a sign-on bonus "
+        "'severance', or applying an individual executive's contract term to all employees).\n"
         'Return JSON ONLY: {"supported": true|false, "reason": "..."}'
     )
 

@@ -472,9 +472,9 @@ _EXPR_PLACEHOLDER_RE = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}")
 
 _SELF_REFUSAL_RE = re.compile(
     r"(?:"
-    r"\b(?:does|do)\s+not\s+(?:provide|contain|report|mention|include|disclose)\b"
-    r"|\b(?:is|are)\s+not\s+(?:disclosed|provided|available|reported|mentioned|specified)\b"
-    r"|\bnot\s+explicitly\s+(?:provided|disclosed|reported)\b"
+    r"\b(?:does|do)\s+not\s+(?:provide|contain|report|mention|include|disclose|specify|state|detail|identify)\b"
+    r"|\b(?:is|are)\s+not\s+(?:disclosed|provided|available|reported|mentioned|specified|stated)\b"
+    r"|\bnot\s+explicitly\s+(?:provided|disclosed|reported|specified|stated)\b"
     r"|\bnot\s+(?:disclosed|provided|available|reported)\s+in\s+the\b"
     r"|\bdid\s+not\s+appear\s+in\s+the\s+(?:provided|evidence)\b"
     r"|\bcannot\s+be\s+determined\b"
@@ -489,6 +489,7 @@ _SELF_REFUSAL_RE = re.compile(
 _NON_REFUSAL_RE = re.compile(
     r"(?:"
     r"\b(?:not\s+have\s+a\s+material"
+    r"|(?:does|do)\s+not\s+(?:state|identify|report|disclose|have|indicate)\s+(?:any|a)\s+material"
     r"|no\s+material"
     r"|there\s+are\s+none"
     r"|no\s+debt\s+securities"
@@ -622,14 +623,47 @@ def _is_bare_ratio_with_percent_unit(
     return False
 
 
-def _is_benign_math_syntax_typo(expression: str, exc_message: str) -> bool:
-    """Return True for repairable LLM formula typos (spaces/undefined labels), never security attacks."""
-    if not (
+_NUMERIC_FORMULA_STR_RE = re.compile(r"^[\d.,\s()+\-*/]+$")
+_EXPECTED_NUM_INPUT_RE = re.compile(r"^Expected numeric input '([^']+)', got str\.$")
+
+
+def _is_numeric_formula_str(val: Any) -> bool:
+    return (
+        isinstance(val, str)
+        and bool(_NUMERIC_FORMULA_STR_RE.fullmatch(val.strip()))
+        and any(op in val for op in "+-*/")
+        and any(ch.isdigit() for ch in val)
+    )
+
+
+def _is_benign_math_syntax_typo(
+    expression: str,
+    exc_message: str,
+    inputs: dict[str, Any] | None = None,
+) -> bool:
+    """Return True for repairable LLM formula typos (spaces/undefined labels/arithmetic-formula-in-inputs), never security attacks."""
+    is_syntax_or_ident = (
         exc_message.startswith("Invalid or disallowed expression syntax:")
         or exc_message.startswith("Unknown or disallowed identifier:")
-    ):
+    )
+    str_match = _EXPECTED_NUM_INPUT_RE.fullmatch(exc_message)
+    is_formula_str_input = False
+    if str_match and isinstance(inputs, dict):
+        bad_key = str_match.group(1)
+        is_formula_str_input = _is_numeric_formula_str(inputs.get(bad_key)) and all(
+            _is_numeric_formula_str(v)
+            for v in inputs.values()
+            if isinstance(v, str)
+        )
+    if not (is_syntax_or_ident or is_formula_str_input):
         return False
-    return not bool(_DANGEROUS_MATH_EXPR_RE.search(expression or ""))
+    if _DANGEROUS_MATH_EXPR_RE.search(expression or ""):
+        return False
+    if isinstance(inputs, dict):
+        for val in inputs.values():
+            if isinstance(val, str) and _DANGEROUS_MATH_EXPR_RE.search(val):
+                return False
+    return True
 
 
 def _is_self_refusal_answer(answer: str, math_trace: list[MathStep]) -> bool:
@@ -1080,8 +1114,9 @@ def _format_evidence_chunks(
 
 
 _UNGROUNDED_VALUES_RE = re.compile(
-    r"Ungrounded numeric value\(s\) not found in cited non-chart evidence "
-    r"or sandbox-verified math steps:\s*([^.]+)\.",
+    r"Ungrounded (?:numeric value\(s\) not found in cited non-chart evidence "
+    r"or sandbox-verified math steps|math operand\(s\) not found in cited non-chart evidence):\s*"
+    r"(.+?)\.(?=\s|$)",
     re.IGNORECASE,
 )
 
@@ -1096,13 +1131,11 @@ def _find_uncited_lines_for_ungrounded(
     for check in stage1_checks:
         if check.passed or check.check_name != "numeric_grounding":
             continue
-        match = _UNGROUNDED_VALUES_RE.search(check.detail)
-        if not match:
-            continue
-        for token in match.group(1).split(","):
-            parsed = parse_financial_number(token.strip())
-            if parsed is not None:
-                flagged_vals.append(parsed)
+        for match in _UNGROUNDED_VALUES_RE.finditer(check.detail):
+            for token in match.group(1).split(","):
+                parsed = parse_financial_number(token.strip())
+                if parsed is not None:
+                    flagged_vals.append(parsed)
     if not flagged_vals:
         return []
 
@@ -1171,6 +1204,10 @@ def _build_stage1_repair_guidance(
                 lines.append(
                     "Every numeric operand inside math_calls MUST appear in the [L#] lines "
                     "you list in line_ids — cite the exact data rows, not just table headers."
+                )
+                lines.append(
+                    "NEVER pre-compute averages or sums in your head and paste them as a literal "
+                    "operand — write '(a + b) / 2' directly inside math_calls using raw printed numbers."
                 )
                 lines.append(
                     "Keep numbers in their NATIVE printed unit scale — NEVER convert to scientific notation "
@@ -1826,7 +1863,7 @@ class AuditOrchestrator:
                     )
                 except SandboxSecurityError as exc:
                     detail = f"Sandbox rejected {step_id} ({expression!r}): {exc}"
-                    if _is_benign_math_syntax_typo(expression, str(exc)):
+                    if _is_benign_math_syntax_typo(expression, str(exc), inputs):
                         math_eval_error = detail
                         break
                     checks.append(
@@ -1873,8 +1910,10 @@ class AuditOrchestrator:
                         extra_guidance=(
                             "Every math_calls expression MUST be valid Python arithmetic using "
                             "numeric literals (for example '(40540 / 77728) * 100') or valid "
-                            "snake_case variable names with NO spaces, with every variable bound "
-                            "in inputs. Never write prose labels like 'Operating Income / Revenue'."
+                            "snake_case variable names with NO spaces. Every value in inputs MUST "
+                            "be a single number (NEVER a formula string like '(850 + 910) / 2' — "
+                            "put formulas in expression or a prior math_1 step). Never write prose "
+                            "labels like 'Operating Income / Revenue'."
                         ),
                     )
                     continue

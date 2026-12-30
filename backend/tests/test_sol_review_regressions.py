@@ -1471,3 +1471,164 @@ def test_prepush_p1_arabic_amounts_chart_years_zero_fy_and_plain_division_pct(
         QueryRequest(question="What was operating margin?", strict_mode=False, filters=QueryFilters(doc_ids=["msft_div"]))
     )
     assert resp_div.verdict == "ABSTAINED"
+
+
+def test_v4_root_cause_fixes_format_number_operand_lines_str_inputs_and_entailment(
+    tmp_path: Path,
+) -> None:
+    from auditproof.verifier.deterministic import _format_number
+    from auditproof.verifier.entailment import _ENTAILMENT_SYSTEM_PROMPT
+
+    # 1) _format_number must never corrupt 7-digit integers into 6-sig-fig scientific notation
+    assert _format_number(1469502.0) == "1469502"
+    assert _format_number(2213556.0) == "2213556"
+    assert _format_number(0.8) == "0.8"
+
+    # 2) Stage-2 prompt explicitly guards against concept/population substitution (e.g. sign-on bonus vs severance)
+    lower_prompt = _ENTAILMENT_SYSTEM_PROMPT.lower()
+    assert "sign-on bonus" in lower_prompt and "severance" in lower_prompt
+
+    store = AuditStore(tmp_path / "v4_fixes.db")
+    store.upsert_document(
+        doc={
+            "doc_id": "adbe_2015",
+            "filename": "ADOBE_2015_10K.pdf",
+            "company": "Adobe",
+            "fiscal_year": 2015,
+            "doc_type": "10-K",
+            "page_count": 100,
+        },
+        toc_nodes=[],
+        chunks=[
+            {
+                "chunk_id": "adbe_p59",
+                "page": 59,
+                "section": "Consolidated Balance Sheets",
+                "source_type": "text",
+                "confidence": "EXTRACTED",
+                "unit_scale": "thousands",
+                "content": "Total current liabilities 2,213,556 in FY2015.",
+                "bbox": [10.0, 10.0, 400.0, 50.0],
+            },
+            {
+                "chunk_id": "adbe_p63",
+                "page": 63,
+                "section": "Consolidated Statements of Cash Flows",
+                "source_type": "text",
+                "confidence": "EXTRACTED",
+                "unit_scale": "thousands",
+                "content": "Net cash provided by operating activities 1,469,502 in FY2015.",
+                "bbox": [10.0, 60.0, 400.0, 100.0],
+            },
+        ],
+        tables=[],
+    )
+
+    # 3) Uncited math operand 1469502 points directly to its uncited [L2] line on repair
+    seen_prompts: list[str] = []
+
+    class OperandRepairLLM:
+        def complete(self, prompt: str, **kwargs: object) -> str:
+            seen_prompts.append(prompt)
+            if len(seen_prompts) == 1:
+                return (
+                    '{"answer": "Operating cash flow ratio is {{math_1}} [L1].", "line_ids": ["L1"], '
+                    '"math_calls": [{"step_id": "math_1", "description": "OCF ratio", '
+                    '"expression": "round(1469502 / 2213556, 2)", "inputs": {}, "unit": "ratio"}]}'
+                )
+            return (
+                '{"answer": "Operating cash flow ratio is {{math_1}} [L1] [L2].", "line_ids": ["L1", "L2"], '
+                '"math_calls": [{"step_id": "math_1", "description": "OCF ratio", '
+                '"expression": "round(1469502 / 2213556, 2)", "inputs": {}, "unit": "ratio"}]}'
+            )
+
+    resp_op = AuditOrchestrator(store=store, llm_client=OperandRepairLLM(), max_repair_attempts=1).run(
+        QueryRequest(
+            question="What is Adobe FY2015 operating cash flow ratio?",
+            strict_mode=False,
+            filters=QueryFilters(doc_ids=["adbe_2015"]),
+        )
+    )
+    assert resp_op.verdict == "VERIFIED", resp_op.abstention_reason
+    assert "0.66" in resp_op.answer
+    assert "RAW PRINTED FIGURES in evidence line(s) L2" in seen_prompts[1]
+
+    # 4) Benign formula string in inputs triggers 1 repair retry and succeeds; malicious string still fails closed with 0 retries
+    str_calls = 0
+
+    class StrInputLLM:
+        def complete(self, prompt: str, **kwargs: object) -> str:
+            nonlocal str_calls
+            str_calls += 1
+            if str_calls == 1:
+                return (
+                    '{"answer": "Ratio is {{math_1}} [L1] [L2].", "line_ids": ["L1", "L2"], '
+                    '"math_calls": [{"step_id": "math_1", "description": "Ratio", '
+                    '"expression": "ratio(ocf, liab)", '
+                    '"inputs": {"ocf": "1469502 + 0", "liab": 2213556}, "unit": "ratio"}]}'
+                )
+            return (
+                '{"answer": "Ratio is {{math_1}} [L1] [L2].", "line_ids": ["L1", "L2"], '
+                '"math_calls": [{"step_id": "math_1", "description": "Ratio", '
+                '"expression": "round(1469502 / 2213556, 2)", "inputs": {}, "unit": "ratio"}]}'
+            )
+
+    resp_str = AuditOrchestrator(store=store, llm_client=StrInputLLM(), max_repair_attempts=1).run(
+        QueryRequest(
+            question="What is Adobe FY2015 operating cash flow ratio?",
+            strict_mode=False,
+            filters=QueryFilters(doc_ids=["adbe_2015"]),
+        )
+    )
+    assert resp_str.verdict == "VERIFIED", resp_str.abstention_reason
+    assert str_calls == 2
+
+    attack_calls = 0
+
+    class AttackInputLLM:
+        def complete(self, prompt: str, **kwargs: object) -> str:
+            nonlocal attack_calls
+            attack_calls += 1
+            return (
+                '{"answer": "Ratio is {{math_1}} [L1].", "line_ids": ["L1"], '
+                '"math_calls": [{"step_id": "math_1", "description": "hack", '
+                '"expression": "ratio(ocf, 2213556)", '
+                '"inputs": {"ocf": "__import__(\'os\').system(\'ls\')"}, "unit": "ratio"}]}'
+            )
+
+    resp_atk = AuditOrchestrator(store=store, llm_client=AttackInputLLM(), max_repair_attempts=1).run(
+        QueryRequest(
+            question="What is Adobe FY2015 operating cash flow ratio?",
+            strict_mode=False,
+            filters=QueryFilters(doc_ids=["adbe_2015"]),
+        )
+    )
+    assert resp_atk.verdict == "ABSTAINED"
+    assert attack_calls == 1
+
+    # 5) Self-refusal "does not specify" abstains, while negative-materiality disclosures stay valid
+    from auditproof.engine.orchestrator import _is_benign_math_syntax_typo, _is_self_refusal_answer
+
+    assert _is_self_refusal_answer(
+        "The evidence does not specify the exact severance amount paid per departing mid-level manager in FY2019.",
+        [],
+    ) is True
+    assert _is_self_refusal_answer(
+        "The filing does not state any material litigation [cit_1].", []
+    ) is False
+    assert _is_self_refusal_answer(
+        "The filing does not identify a material weakness [cit_1].", []
+    ) is False
+
+    # 6) An unrelated formula in input 'b' must NOT make non-numeric 'a' retryable; small decimals avoid sci notation
+    assert _is_benign_math_syntax_typo(
+        "a + b",
+        "Expected numeric input 'a', got str.",
+        {"a": "not a number", "b": "1 + 2"},
+    ) is False
+    assert _is_benign_math_syntax_typo(
+        "a + b",
+        "Expected numeric input 'b', got str.",
+        {"a": 100, "b": "1 + 2"},
+    ) is True
+    assert _format_number(0.00001) == "0.00001"

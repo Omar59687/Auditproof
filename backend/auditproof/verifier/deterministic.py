@@ -552,7 +552,15 @@ def is_raw_dict_answer(text: str) -> bool:
 
 
 def _format_number(value: float) -> str:
-    return f"{value:g}"
+    if not math.isfinite(value):
+        return f"{value:g}"
+    if value == 0.0:
+        return "0"
+    if value.is_integer() and abs(value) < 1e15:
+        return str(int(value))
+    if 1e-8 <= abs(value) < 1e15:
+        return f"{value:.10f}".rstrip("0").rstrip(".")
+    return f"{value:.10g}"
 
 
 def verify_stage1(
